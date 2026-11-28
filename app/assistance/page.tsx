@@ -19,7 +19,8 @@ export const metadata: Metadata = {
 // re-render only re-reads unchanged data and keeps Neon awake (2026-11-28).
 export const revalidate = false;
 
-export default async function AssistancePage({ searchParams }: { searchParams: { fy?: string } }) {
+export default async function AssistancePage(props: { searchParams: Promise<{ fy?: string }> }) {
+  const searchParams = await props.searchParams;
   const [prov, years, drift] = await Promise.all([
     getProvenance('assistance_awards'), getAssistanceYears(), getAssistanceVintageDrift(),
   ]);

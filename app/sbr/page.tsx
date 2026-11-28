@@ -27,9 +27,12 @@ export const revalidate = false;
 
 const TIER_TONE = ['critical', 'warning', 'default'] as const;
 
-export default async function SbrPage({ searchParams }: {
-  searchParams?: { fy?: string };
-}) {
+export default async function SbrPage(
+  props: {
+    searchParams?: Promise<{ fy?: string }>;
+  }
+) {
+  const searchParams = await props.searchParams;
   const years = await getSbrYears();
   if (!years.length) return <Shell><NotLoaded /></Shell>;
 

@@ -26,8 +26,8 @@ export async function generateStaticParams() {
   return objects.map((o) => ({ mw: o.mwKey }));
 }
 
-export async function generateMetadata(
-  { params }: { params: { mw: string } }): Promise<Metadata> {
+export async function generateMetadata(props: { params: Promise<{ mw: string }> }): Promise<Metadata> {
+  const params = await props.params;
   const o = (await getNfrObjects()).find((x) => x.mwKey === params.mw);
   if (!o) return { title: 'Material weakness · datamatter' };
   return {
@@ -36,7 +36,8 @@ export async function generateMetadata(
   };
 }
 
-export default async function NfrObjectPage({ params }: { params: { mw: string } }) {
+export default async function NfrObjectPage(props: { params: Promise<{ mw: string }> }) {
+  const params = await props.params;
   const [objects, elements, roster, prov] = await Promise.all([
     getNfrObjects(), getNfrElements(params.mw), getNfrRoster(), getProvenance('curated_nfr'),
   ]);

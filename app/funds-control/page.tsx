@@ -20,7 +20,8 @@ export const metadata: Metadata = {
 // re-render only re-reads unchanged data and keeps Neon awake (2026-11-28).
 export const revalidate = false;
 
-export default async function FundsControlPage({ searchParams }: { searchParams: { fy?: string } }) {
+export default async function FundsControlPage(props: { searchParams: Promise<{ fy?: string }> }) {
+  const searchParams = await props.searchParams;
   const [prov, series] = await Promise.all([getProvenance('file_a_sbr'), getSbrSeries()]);
   if (!series.length) return <Shell><NotLoaded /></Shell>;
 

@@ -19,7 +19,8 @@ export const metadata: Metadata = {
 // re-render only re-reads unchanged data and keeps Neon awake (2026-11-28).
 export const revalidate = false;
 
-export default async function ContractingPage({ searchParams }: { searchParams: { fy?: string } }) {
+export default async function ContractingPage(props: { searchParams: Promise<{ fy?: string }> }) {
+  const searchParams = await props.searchParams;
   const [prov, years, rec] = await Promise.all([
     getProvenance('contract_awards'), getAwardYears(), getReconciliation(),
   ]);

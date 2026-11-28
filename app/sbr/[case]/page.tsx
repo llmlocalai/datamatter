@@ -41,8 +41,8 @@ export async function generateStaticParams() {
   return keys.map((k) => ({ case: k.caseKey }));
 }
 
-export async function generateMetadata({ params }: { params: { case: string } })
-    : Promise<Metadata> {
+export async function generateMetadata(props: { params: Promise<{ case: string }> }): Promise<Metadata> {
+  const params = await props.params;
   const c = await getSbrCase(decodeURIComponent(params.case));
   return {
     title: c ? `${c.treasuryAccount} · SBR case · datamatter` : 'SBR case · datamatter',
@@ -55,7 +55,8 @@ export async function generateMetadata({ params }: { params: { case: string } })
 
 const TIER_TONE = ['critical', 'warning', 'default'] as const;
 
-export default async function SbrCasePage({ params }: { params: { case: string } }) {
+export default async function SbrCasePage(props: { params: Promise<{ case: string }> }) {
+  const params = await props.params;
   const caseKey = decodeURIComponent(params.case);
   const c = await getSbrCase(caseKey);
   if (!c) notFound();

@@ -401,12 +401,15 @@ async function RosterView({ searchParams }: { searchParams: Record<string, strin
   );
 }
 
-export default async function ProgramPage({ searchParams }: {
-  searchParams: { bli?: string; code?: string; system?: string; fy?: string; q?: string;
-                  org?: string; exhibit?: string; mdap?: string; page?: string; pb?: string;
-                  fund?: string; approp?: string; cat?: string; bsa?: string;
-                  sort?: string; dir?: string };
-}) {
+export default async function ProgramPage(
+  props: {
+    searchParams: Promise<{ bli?: string; code?: string; system?: string; fy?: string; q?: string;
+                    org?: string; exhibit?: string; mdap?: string; page?: string; pb?: string;
+                    fund?: string; approp?: string; cat?: string; bsa?: string;
+                    sort?: string; dir?: string }>;
+  }
+) {
+  const searchParams = await props.searchParams;
   if (searchParams.bli) return <LineView searchParams={searchParams} />;
   if (searchParams.code) return <ExecutionView searchParams={searchParams} />;
   if (searchParams.system) return <SystemView searchParams={searchParams} />;
