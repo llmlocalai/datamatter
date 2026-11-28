@@ -557,7 +557,8 @@ and leaves the stamp, so the next fire retries. Log:
   every query returned "Your account or project has exceeded the quota". The
   `*Ready()` guards catch the error and report "not in this database yet", and
   ISR keeps serving the last good render, so the site looked stale rather than
-  down. Pages now revalidate every 6 hours, not 15 minutes; freshness comes from
+  down. Pages are now static between deploys (revalidate = false, 2026-11-28, after
+  crawlers on /program exhausted the quota a second time); freshness comes from
   the deploy hook after each load. Check an API route's error body before
   believing a "not loaded" banner.
 
