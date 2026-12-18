@@ -111,7 +111,7 @@ trap 'rmdir "$LOCK" 2>/dev/null' EXIT INT TERM
 
 # ---- tools -------------------------------------------------------------------
 PY=""
-for c in "${DM_PYTHON:-}" /opt/homebrew/bin/python3 /usr/local/bin/python3 python3; do
+for c in "${DM_PYTHON:-}" /Volumes/AI_DATA/apps/agent-server/venv/bin/python3 /opt/homebrew/bin/python3 /usr/local/bin/python3 python3; do
   [[ -n "$c" ]] || continue
   if "$c" -c "import pyarrow, openpyxl" 2>/dev/null; then PY="$c"; break; fi
 done
