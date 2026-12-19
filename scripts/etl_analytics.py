@@ -802,6 +802,8 @@ def step_knowledge(out):
                 "congress": int(m.group(1)), "chamber": CHAMBER.get(m.group(2).lower(),"Other"),
                 "title": title, "ingest_date": m.group(5),
                 "defense_related": bool(DEFENSE_RE.search(title))})
+    # one row per hearing: the bank can hold two files for one hearing (a re-fetch under a second name); keep the newest
+    hrows = list({h["hearing_id"]: h for h in sorted(hrows, key=lambda h: h["ingest_date"])}.values())
     print(f"  {len(defs)} definitions, {len(inv)} inventory rows, "
           f"{len(jrows)} activities, {len(hrows)} hearings "
           f"({sum(1 for h in hrows if h['defense_related'])} defense-related)")
