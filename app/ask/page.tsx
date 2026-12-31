@@ -10,7 +10,6 @@ export const metadata: Metadata = {
     + 'retrieved against this site’s own corpus first, with every source listed and every '
     + 'answer naming the model that wrote it.',
 };
-export const dynamic = 'force-dynamic';
 
 export default function AskPage() {
   return (

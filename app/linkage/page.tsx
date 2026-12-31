@@ -967,7 +967,7 @@ export default async function LinkagePage() {
               history and it exists in no other source here. Collapsing it to one figure per year
               looks like tidying up and destroys the only record of a request becoming an
               appropriation.{' '}
-              <Link href="/program#restatement" className="text-accent-400 hover:underline">
+              <Link href="/program#restatement" prefetch={false} className="text-accent-400 hover:underline">
                 The three-year structure
               </Link>{' '}
               is on the program roster.

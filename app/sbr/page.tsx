@@ -235,7 +235,7 @@ export default async function SbrPage(
           head={['Case', 'Account', 'Tier', 'Score', 'Exposure', 'Tests', 'Recurs', 'State']}
           align={[1, 5, 7]}
           rows={cases.map((c) => [
-            <Link key="k" href={`/sbr/${encodeURIComponent(c.caseKey)}`}
+            <Link key="k" prefetch={false} href={`/sbr/${encodeURIComponent(c.caseKey)}`}
               className="font-mono text-[12px] text-accent-400 hover:text-accent-300">
               {c.treasuryAccount}</Link>,
             <span key="n" className="text-navy-300">{c.accountName ?? '—'}</span>,

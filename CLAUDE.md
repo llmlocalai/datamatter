@@ -614,6 +614,9 @@ warehouse changed or a week has passed, and never starts twice within an hour.
   re-render daily, for the day count and the model status only.
 - `lib/db.ts` keeps every plain read for the life of one deployment, so the pages and
   endpoints that take a filter query Neon once per distinct address per deployment.
+- A link to a page that runs a function per visit takes `prefetch={preload(href)}`
+  (`lib/routes.ts`) or `prefetch={false}`. Next preloads every link that scrolls into
+  view, and `/sbr` alone ran 40 case pages per visit that way.
 - Tables people write to are never kept. A write calls `revalidatePath` for
   `/sbr/[case]` and `/jbook`, so an edit shows at once.
 - Do not add timed refreshes for data. A re-render between loads reads the same rows.

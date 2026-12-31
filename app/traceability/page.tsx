@@ -535,7 +535,7 @@ export default async function TraceabilityPage() {
           completeness. File A carries the F-35 appropriation accounts but has no program dimension at all,
           and File B has the same limitation — which is why File C is the only bridge. See{' '}
           <Link href="/reconciliation" className="text-accent-400 hover:underline">reconciliation</Link> and{' '}
-          <Link href="/funds-control" className="text-accent-400 hover:underline">funds control</Link>.
+          <Link href="/funds-control" prefetch={false} className="text-accent-400 hover:underline">funds control</Link>.
         </Caveat>
       </Section>
 
@@ -594,7 +594,7 @@ export default async function TraceabilityPage() {
         <Caveat>
           Full audit posture on <Link href="/audit" className="text-accent-400 hover:underline">audit</Link>;
           program-level execution figures, and the other eleven programs carried at this depth, on{' '}
-          <Link href={`/program?code=${F35}`} className="text-accent-400 hover:underline">program</Link>.
+          <Link href={`/program?code=${F35}`} prefetch={false} className="text-accent-400 hover:underline">program</Link>.
           Two F-35 hearings sit in the congressional corpus — see{' '}
           <Link href="/congressional" className="text-accent-400 hover:underline">congressional</Link>. Their
           dates are not printed here: the filenames carry the acquisition date, not the hearing date, and the

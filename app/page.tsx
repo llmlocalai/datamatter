@@ -7,6 +7,7 @@ import {
   getSbrSeries, getReconciliation, getControls, getAllProvenance, getDefinitions,
 } from '@/lib/analytics';
 import { pickFiscalYear } from '@/lib/fiscal';
+import { preload } from '@/lib/routes';
 import { getSplitByFy, splitReady, directRate } from '@/lib/funding';
 import AskBox from '@/components/chat/AskBox';
 
@@ -136,7 +137,7 @@ export default async function Home() {
       <Section title="Analytic products">
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {PRODUCTS.map((p) => (
-            <Link key={p.href} href={p.href}
+            <Link key={p.href} href={p.href} prefetch={preload(p.href)}
               className="glass-card rounded-lg p-5 hover:border-accent-500/40 transition-colors group">
               <span className="text-[12px] uppercase tracking-wider text-accent-400 font-semibold">{p.tag}</span>
               <h3 className="text-navy-50 font-semibold mt-2 group-hover:text-accent-400 transition-colors">{p.title}</h3>
@@ -150,7 +151,7 @@ export default async function Home() {
         note="The method is a published artifact, not an implementation detail. These four pages are what make the six above defensible.">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {METHOD.map((m) => (
-            <Link key={m.href} href={m.href}
+            <Link key={m.href} href={m.href} prefetch={preload(m.href)}
               className="border border-navy-800 rounded-lg p-4 hover:border-accent-500/40 transition-colors group">
               <h3 className="text-navy-100 font-semibold text-sm group-hover:text-accent-400 transition-colors">{m.title}</h3>
               <p className="text-xs text-navy-400 mt-1.5 leading-relaxed">{m.desc}</p>

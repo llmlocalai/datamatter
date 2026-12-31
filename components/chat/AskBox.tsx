@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import { preload } from '@/lib/routes';
 
 /**
  * Ask the corpus.
@@ -421,7 +422,7 @@ function Sources({ sources, retrieved }: { sources: Source[]; retrieved?: Record
             + 'sm:max-w-[22rem] flex items-baseline overflow-hidden';
           const title = `${s.detail}${s.source ? ` — ${s.source}` : ''}`;
           return s.href
-            ? <Link key={j} href={s.href} title={title}
+            ? <Link key={j} href={s.href} prefetch={preload(s.href)} title={title}
                 className={`${cls} hover:border-accent-500/50 transition-colors`}>{inner}</Link>
             : <span key={j} title={title} className={cls}>{inner}</span>;
         })}

@@ -2,6 +2,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useState } from 'react';
+import { preload } from '@/lib/routes';
 
 /**
  * Navigation follows the budget lifecycle rather than a list of demos:
@@ -79,7 +80,7 @@ export default function Nav() {
                 <div className="absolute left-0 top-full pt-1 hidden group-hover:block group-focus-within:block">
                   <div className="bg-navy-900 border border-navy-700/70 rounded-lg shadow-xl py-1.5 min-w-[13rem]">
                     {g.items.map((i) => (
-                      <Link key={i.href} href={i.href}
+                      <Link key={i.href} href={i.href} prefetch={preload(i.href)}
                         className={`block px-4 py-2 text-[13px] transition-colors ${
                           isActive(i.href) ? 'text-accent-400 bg-navy-800/60' : 'text-navy-300 hover:text-accent-400 hover:bg-navy-800/40'}`}>
                         {i.label}
@@ -112,7 +113,7 @@ export default function Nav() {
               <div className="text-[12px] uppercase tracking-wider text-navy-500 font-semibold mb-1">{g.label}</div>
               <div className="grid grid-cols-2 gap-1">
                 {g.items.map((i) => (
-                  <Link key={i.href} href={i.href} onClick={() => setOpen(false)}
+                  <Link key={i.href} href={i.href} prefetch={preload(i.href)} onClick={() => setOpen(false)}
                     className={`px-2 py-1.5 rounded text-[13px] ${isActive(i.href) ? 'text-accent-400 bg-navy-800/60' : 'text-navy-300'}`}>
                     {i.label}
                   </Link>

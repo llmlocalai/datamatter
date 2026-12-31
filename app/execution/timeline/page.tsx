@@ -572,7 +572,7 @@ export default async function TimelinePage() {
               <li>
                 <strong className="text-navy-100">An obligating-document reference on
                 the account files.</strong> The same gap{' '}
-                <Link href="/sbr" className="text-accent-400 hover:underline">SBR-N03</Link> names:
+                <Link href="/sbr" prefetch={false} className="text-accent-400 hover:underline">SBR-N03</Link> names:
                 without it, a dated action and an account balance cannot be tied to each other at
                 all, and every bridge between them is inference.
               </li>

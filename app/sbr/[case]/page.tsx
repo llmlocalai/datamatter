@@ -225,7 +225,7 @@ export default async function SbrCasePage(props: { params: Promise<{ case: strin
 
       <Section title="">
         <div className="flex flex-wrap gap-4 text-sm">
-          <Link href={`/sbr?fy=${c.fiscalYear}`} className="text-accent-400 hover:text-accent-300">
+          <Link href={`/sbr?fy=${c.fiscalYear}`} prefetch={false} className="text-accent-400 hover:text-accent-300">
             &larr; The FY{c.fiscalYear} queue
           </Link>
           <Link href="/nfr/budgetary" className="text-navy-400 hover:text-accent-400">

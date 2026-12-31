@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { preload } from '@/lib/routes';
 import Shell, { PageHeader, Section } from '@/components/Shell';
 import { ProvenanceBar, Caveat } from '@/components/Provenance';
 import { StatTile, DataTable, BarList, LineTrend, Empty } from '@/components/charts';
@@ -450,7 +451,7 @@ function Label({ children }: { children: React.ReactNode }) {
 }
 
 function PageLink({ href, children }: { href: string; children: React.ReactNode }) {
-  return <Link href={href} className="text-accent-400 hover:underline">{children}</Link>;
+  return <Link href={href} prefetch={preload(href)} className="text-accent-400 hover:underline">{children}</Link>;
 }
 
 function NotLoaded() {
