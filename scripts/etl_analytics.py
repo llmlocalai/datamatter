@@ -21,6 +21,8 @@ Steps (run all with --step all):
   execution   File B at reported grain -> account x object class x activity detail
   timing      contract action dates -> daily pace, year-end concentration, signals
   currency    USASpending submission calendar -> how far behind this load is
+  months      Files A and B at each month's end -> the Department's position by month
+  sf133       SF 133 against File A -> every account, every month both hold
   program     contracts + File C -> program-level execution and account traceability
   knowledge   wiki + knowledge-bank folders -> definitions, inventory, hearings
   controls    control tests over everything already staged
@@ -416,6 +418,94 @@ def step_months(out):
     for fy, ps in held.items(): print(f"  FY{fy}: {' '.join(ps)}")
     write(out, "months.json", payload("account_months", warehouse_vintage(base),
           {"dm_account_month": rows}, source_path="account_periods/file_a, account_periods/file_b"))
+
+# ------------------------------------------ the SF 133 against File A ----
+# Two reports of the same ledgers: the SF 133 goes to OMB, File A to USASpending.
+# Every account is compared in every month that both hold. The knowledge base's
+# copy of the SF 133 is a public copy of OMB's workbooks and carries the day it was
+# published; a report corrected after that day differs here until a newer copy is
+# held. A gap is named down to the one Treasury account it stands in.
+SF133 = os.path.join(ROOT, "data/sf133/sf133_lines.parquet")
+SF133_MONTHS = ["oct", "nov", "dec", "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep"]
+
+def _tas_of(tafs):
+    """'57-3080 24/26 - Other Procurement' as File A writes it: 057-2024/2026-3080."""
+    m = re.match(r"^(\d{2,3})-(\d{4})\d*\s+(\d\d)?/(\d\d|X)\b", tafs or "")
+    if not m: return None
+    year = lambda s: ("20" if int(s) < 60 else "19") + s
+    life = "X" if m[4] == "X" else f"{year(m[3] or m[4])}/{year(m[4])}"
+    return f"{m[1].zfill(3)}-{life}-{m[2]}"
+
+def step_sf133(out):
+    import pyarrow.compute as pc, pyarrow.dataset as ds
+    base = os.path.join(WAREHOUSE, "account_periods/file_a")
+    if not os.path.exists(SF133) or not os.path.isdir(base):
+        print("  no SF 133 or no account_periods, skipping"); return
+    agencies = sorted(DOW_CODES | {c.lstrip("0") for c in DOW_CODES})
+    t = ds.dataset(SF133, format="parquet").to_table(
+        columns=["fiscal_year", "tafs", "agency_code", "account_code", "line_no", "source_updated"] + SF133_MONTHS,
+        filter=pc.field("agency_code").isin(agencies) & pc.field("line_no").isin([1910, 2190, 1021]))
+    s = {k: t[k].to_pylist() for k in t.column_names}
+    LINE = {1910: "res", 2190: "obl", 1021: "rec"}
+    theirs, by_tas = (collections.defaultdict(lambda: collections.defaultdict(float)) for _ in range(2))
+    seen = {}
+    for i, fy in enumerate(s["fiscal_year"]):
+        acct = (s["agency_code"][i].zfill(3), str(s["account_code"][i]).zfill(4)[:4])   # 493005 is a part of 4930
+        seen[fy] = max(seen.get(fy, ""), s["source_updated"][i] or "")
+        for p, m in enumerate(SF133_MONTHS, 1):
+            v = s[m][i]
+            if v:
+                theirs[(fy, p, acct)][LINE[s["line_no"][i]]] += v
+                by_tas[(fy, p, acct, _tas_of(s["tafs"][i]))][LINE[s["line_no"][i]]] += v
+    reported = {k[:2] for k in theirs}
+    rows = []
+    for d, _, files in sorted(os.walk(base)):
+        m = re.search(r"fiscal_year=(\d{4})/period=(\d+)$", d)
+        if not m or "data_0.parquet" not in files: continue
+        fy, p = int(m[1]), int(m[2])
+        if (fy, p) not in reported: continue
+        a = ds.dataset(os.path.join(d, "data_0.parquet"), format="parquet").to_table(columns=[
+            "agency_identifier_code", "main_account_code", "federal_account_name", "treasury_account_symbol",
+            "total_budgetary_resources", "obligations_incurred"]).to_pylist()
+        ours, mine = (collections.defaultdict(lambda: [0.0, 0.0]) for _ in range(2))
+        title = {}
+        for r in a:
+            if r["agency_identifier_code"] not in DOW_CODES: continue
+            acct = (r["agency_identifier_code"], str(r["main_account_code"]).zfill(4))
+            tas = re.sub(r"-\d{3}$", "", r["treasury_account_symbol"] or "")
+            title[acct] = r["federal_account_name"]
+            for box in (ours[acct], mine[(acct, tas)]):
+                box[0] += r["total_budgetary_resources"] or 0.0
+                box[1] += r["obligations_incurred"] or 0.0
+        for acct, (res, obl) in sorted(ours.items()):
+            o = theirs.get((fy, p, acct), {})
+            gap_r, gap_o = o.get("res", 0.0) - res, o.get("obl", 0.0) - obl
+            gap = max(abs(gap_r), abs(gap_o))
+            agrees = gap <= max(1e8, 0.01 * max(abs(res), abs(obl)))
+            finding = None
+            if not agrees:
+                w = 1 if abs(gap_o) > abs(gap_r) else 0
+                parts = {k[3]: v for k, v in by_tas.items() if k[:3] == (fy, p, acct)}
+                held = set(parts) | {k for a_, k in mine if a_ == acct}      # an account that only one of the two holds is a reason too
+                one = max(((parts.get(k, {}).get(("res", "obl")[w], 0.0) - mine.get((acct, k), [0.0, 0.0])[w], k or "") for k in held),
+                          key=lambda x: abs(x[0]), default=(0.0, ""))
+                rec = parts.get(one[1], {}).get("rec", 0.0)
+                whole = abs(one[0] - (gap_r, gap_o)[w]) <= 0.1 * abs(one[0])
+                if whole and abs(gap_r - gap_o) <= 0.1 * gap and rec and abs(rec - one[0]) <= 0.1 * abs(one[0]):
+                    finding = (f"All of it stands in {one[1]}. The SF 133 has ${rec/1e6:,.1f}M of recoveries and as much more "
+                               "in obligations; File A has neither, so the balance is the same in both. Use File A here.")
+                elif whole: finding = f"All of it stands in {one[1]}."
+                else: finding = f"Spread over several Treasury accounts; the largest part, ${one[0]/1e6:,.1f}M, is in {one[1]}."
+            rows.append({"fiscal_year": fy, "fiscal_month": p, "agency_code": acct[0], "account_code": acct[1],
+                         "account_title": title[acct], "resources_a": round(res, 2), "resources_sf133": round(o.get("res", 0.0), 2),
+                         "obligations_a": round(obl, 2), "obligations_sf133": round(o.get("obl", 0.0), 2),
+                         "agrees": agrees, "sf133_published": seen[fy] or None, "finding": finding})
+    for (fy, p), n in sorted(collections.Counter((r["fiscal_year"], r["fiscal_month"]) for r in rows).items()):
+        bad = [r for r in rows if (r["fiscal_year"], r["fiscal_month"]) == (fy, p) and not r["agrees"]]
+        print(f"  FY{fy} P{p:02d}: {n - len(bad)} of {n} accounts agree")
+    if not rows: print("  no month that both hold, skipping"); return
+    write(out, "sf133.json", payload("sf133_tie", max(r["sf133_published"] or "" for r in rows) or warehouse_vintage(base),
+          {"dm_sf133_tie": rows}, source_path="data/sf133/sf133_lines.parquet, account_periods/file_a"))
 
 def step_obligations(out):
     import pyarrow.dataset as ds
@@ -4642,6 +4732,15 @@ def step_timing(out, only_fy=None):
 # calendar in place with its own fetch date.
 SUBMISSION_PERIODS = os.path.join(
     KB, "04-Reference-Data/USAspending/Reference-Master-Data/submission_periods.json")
+COLLECTED = os.path.join(KB, "04-Reference-Data/USAspending/.manifest.json")
+
+def _never_filed():
+    """The months the collector asked for and found that DoD filed nothing separate
+    for. Without them MON-02 would call such a month missing for ever."""
+    try: held = json.load(open(COLLECTED, encoding="utf-8"))
+    except (OSError, ValueError): return set()
+    found = (re.match(r"empty:periods:FY(\d{4})_DoD_AccountBalances_TAS_P(\d\d)", k) for k in held)
+    return {(int(m[1]), int(m[2])) for m in found if m}
 
 
 def step_currency(out):
@@ -4658,7 +4757,7 @@ def step_currency(out):
         print(f"  WARNING: the calendar was fetched {age} days ago. Check the collector's sync.log.")
 
     now = dt.datetime.now(dt.timezone.utc)
-    rows = []
+    rows, never = [], _never_filed()
     for p in feed.get("available_periods", []):
         reveal = (p.get("submission_reveal_date") or "")[:10] or None
         rows.append({
@@ -4673,6 +4772,8 @@ def step_currency(out):
             # Revealed means the public record carries it now, which is the only
             # sense in which it is available to this warehouse.
             "is_revealed": bool(reveal and reveal <= now.date().isoformat()),
+            "not_filed": not p.get("is_quarter") and (
+                p.get("submission_fiscal_year"), p.get("submission_fiscal_month")) in never,
         })
     rows.sort(key=lambda r: (r["fiscal_year"] or 0, r["fiscal_month"] or 0, r["is_quarter"]))
     monthly = [r for r in rows if not r["is_quarter"] and r["is_revealed"]]
@@ -6730,7 +6831,7 @@ def step_research(out, only_fy=None):
 
 
 # ------------------------------------------------------------------- main ---
-STEPS = {"exhibits": step_exhibits, "pb_display": step_pb_display, "execution": step_execution, "timing": step_timing, "currency": step_currency, "sbr": step_sbr, "months": step_months, "timeline": step_timeline,
+STEPS = {"exhibits": step_exhibits, "pb_display": step_pb_display, "execution": step_execution, "timing": step_timing, "currency": step_currency, "sbr": step_sbr, "months": step_months, "sf133": step_sf133, "timeline": step_timeline,
          "chain": step_chain,
          "obligations": step_obligations, "awards": step_awards,
          "filec": step_filec, "assistance": step_assistance, "program": step_program,
@@ -6766,6 +6867,7 @@ STEP_READS = {   # step: (trees, staged extracts, database/ seeds)
   "obligations": (_wh("accounts/file_b"), [], []),
   "sbr":         (_wh("accounts/file_a"), [], []),
   "months":      (_wh("account_periods"), [], []),
+  "sf133":       (_wh("account_periods") + [os.path.dirname(SF133)], [], []),
   "timing":      (_wh("contracts"), [], []),
   "awards":      (_wh("contracts"), [], []),
   "assistance":  (_wh("assistance"), [], []),

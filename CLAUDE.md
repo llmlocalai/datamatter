@@ -337,7 +337,13 @@ They say where a year stands. `account_periods` holds **every month collected**,
   activity is its position less the month before, and only when both are held.
 - October and November are filed together, as P02.
 - `MON-01` (critical) ties the months to their components and to the SBR. `MON-02`
-  lists the published months not held. Never draw a line across a missing month.
+  lists the published months not held. Never draw a line across a missing month. A month
+  the collector asked for and DoD never filed (`empty:periods:` in the collector's
+  manifest, `dm_submission_period.not_filed`) is named and not counted as missing.
+- `TIE-02` and `dm_sf133_tie` hold the SF 133 against File A for every account and
+  month (`step_sf133`). A gap is a finding about one of the two reports, never a reason
+  to refuse a load. The knowledge hub makes the same comparison in `kh_why.py`, written
+  separately on purpose: on 2026-12-30 the two disagreed, and that found two mistakes.
 - The chain and timeline pages still use the contract-based ramp and the modelled
   months. Replace those once whole years are held.
 

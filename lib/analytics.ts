@@ -396,6 +396,37 @@ export async function getVintageDrift() {
       ORDER BY fiscal_year`);
 }
 
+// ------------------------------------------------- the SF 133 against File A --
+export interface Sf133Month { fiscalYear: number; fiscalMonth: number; compared: number; agree: number }
+export interface Sf133Gap {
+  fiscalYear: number; fiscalMonth: number; account: string; title: string | null;
+  obligationsA: number; obligationsSf133: number; resourcesA: number; resourcesSf133: number;
+  finding: string | null; published: string | null;
+}
+/** Every month both reports hold, and every account in which they differ. Empty before the first load that has it. */
+export async function getSf133Tie(): Promise<{ months: Sf133Month[]; gaps: Sf133Gap[] }> {
+  const current = 'dm_sf133_tie t JOIN dm_load l ON l.id = t.load_id AND l.is_current';
+  try {
+    const [months, gaps] = await Promise.all([
+      query<Sf133Month>(
+        `SELECT t.fiscal_year AS "fiscalYear", t.fiscal_month AS "fiscalMonth", count(*)::int AS compared,
+                count(*) FILTER (WHERE t.agrees)::int AS agree
+           FROM ${current} GROUP BY 1, 2 ORDER BY 1, 2`),
+      query<Sf133Gap>(
+        `SELECT t.fiscal_year AS "fiscalYear", t.fiscal_month AS "fiscalMonth", t.agency_code || '-' || t.account_code AS account,
+                t.account_title AS title, t.obligations_a AS "obligationsA", t.obligations_sf133 AS "obligationsSf133",
+                t.resources_a AS "resourcesA", t.resources_sf133 AS "resourcesSf133", t.finding,
+                to_char(t.sf133_published, 'YYYY-MM-DD') AS published
+           FROM ${current} WHERE NOT t.agrees
+          ORDER BY greatest(abs(t.resources_sf133 - t.resources_a), abs(t.obligations_sf133 - t.obligations_a)) DESC`),
+    ]);
+    return { months, gaps };
+  } catch (e: any) {
+    if (e?.code === '42P01') return { months: [], gaps: [] };   // the table comes with the next load
+    throw e;
+  }
+}
+
 // -------------------------------------------------------------- controls ----
 export interface ControlRow {
   code: string; name: string; assertion: string; rationale: string;

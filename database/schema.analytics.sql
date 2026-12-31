@@ -1376,6 +1376,27 @@ CREATE TABLE IF NOT EXISTS dm_account_month (
   UNIQUE (load_id, fiscal_year, fiscal_month, agency_code, appropriation)
 );
 
+-- The SF 133 against File A: every account, every month that both hold. Two reports
+-- of the same ledgers, so a gap is an error or a correction in one of them. finding
+-- names the Treasury account it stands in; it is null where the two agree.
+CREATE TABLE IF NOT EXISTS dm_sf133_tie (
+  id                 bigserial PRIMARY KEY,
+  load_id            bigint NOT NULL REFERENCES dm_load(id) ON DELETE CASCADE,
+  fiscal_year        int  NOT NULL,
+  fiscal_month       int  NOT NULL,          -- 1 = October
+  agency_code        text NOT NULL,
+  account_code       text NOT NULL,
+  account_title      text,
+  resources_a        numeric(20,2) NOT NULL,
+  resources_sf133    numeric(20,2) NOT NULL,
+  obligations_a      numeric(20,2) NOT NULL,
+  obligations_sf133  numeric(20,2) NOT NULL,
+  agrees             boolean NOT NULL,       -- within 1% or $100M, whichever is larger
+  sf133_published    date,
+  finding            text,
+  UNIQUE (load_id, fiscal_year, fiscal_month, agency_code, account_code)
+);
+
 -- The files on the Comptroller's budget page, from the knowledge base's download
 -- list. The knowledge base holds the files; the page links to the originals.
 CREATE TABLE IF NOT EXISTS dm_pb_document (
@@ -1766,6 +1787,8 @@ CREATE TABLE IF NOT EXISTS dm_submission_period (
   reveal_date         date,
   is_revealed         boolean NOT NULL DEFAULT false
 );
+-- 2026-12-30: a month the collector asked for and DoD filed nothing separate for.
+ALTER TABLE dm_submission_period ADD COLUMN IF NOT EXISTS not_filed boolean DEFAULT false;
 CREATE INDEX IF NOT EXISTS dm_submission_period_idx
   ON dm_submission_period (load_id, fiscal_year, fiscal_month, is_quarter);
 

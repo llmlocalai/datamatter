@@ -1440,9 +1440,13 @@ const CONTROLS = {
 
   // How complete the series is. A finding to publish, never a reason to refuse a load.
   'MON-02': async (c) => (await c.query(`
-    SELECT p.fiscal_year, count(*)::int AS published, count(m.fiscal_month)::int AS held,
+    SELECT p.fiscal_year,
+           count(*) FILTER (WHERE m.fiscal_month IS NOT NULL OR NOT coalesce(p.not_filed, false))::int AS published,
+           count(m.fiscal_month)::int AS held,
            string_agg('P' || lpad(p.fiscal_month::text, 2, '0'), ' ' ORDER BY p.fiscal_month)
-             FILTER (WHERE m.fiscal_month IS NULL) AS missing
+             FILTER (WHERE m.fiscal_month IS NULL AND NOT coalesce(p.not_filed, false)) AS missing,
+           string_agg('P' || lpad(p.fiscal_month::text, 2, '0'), ' ' ORDER BY p.fiscal_month)
+             FILTER (WHERE m.fiscal_month IS NULL AND p.not_filed) AS never
       FROM dm_submission_period p JOIN dm_load l ON l.id = p.load_id AND l.is_current
       LEFT JOIN (SELECT m.fiscal_year, m.fiscal_month
                    FROM dm_account_month m JOIN dm_load l2 ON l2.id = m.load_id AND l2.is_current
@@ -1451,11 +1455,31 @@ const CONTROLS = {
      WHERE NOT p.is_quarter AND p.is_revealed AND p.fiscal_year >= 2021
      GROUP BY p.fiscal_year ORDER BY p.fiscal_year`)).rows.map((r) => ({
     fiscal_year: r.fiscal_year, observed: r.held, expected: r.published, tolerance: 0,
-    variance_pct: 100 * (r.published - r.held) / r.published,
+    variance_pct: r.published ? 100 * (r.published - r.held) / r.published : 0,
     status: r.held === r.published ? 'pass' : 'fail',
-    message: r.held === r.published
-      ? `FY${r.fiscal_year}: all ${r.published} published months are held.`
-      : `FY${r.fiscal_year}: ${r.held} of ${r.published} published months are held. Missing ${r.missing}.` })),
+    message: (r.held === r.published
+      ? `FY${r.fiscal_year}: all ${r.published} months the Department filed are held.`
+      : `FY${r.fiscal_year}: ${r.held} of ${r.published} published months are held. Missing ${r.missing}.`)
+      + (r.never ? ` The Department filed nothing separate for ${r.never}.` : '') })),
+
+  // ---- the SF 133 against File A ----------------------------------------------
+  // Every account in every month both hold. A gap is a finding about one of the two
+  // reports, so it is published with the account it stands in and never blocks.
+  'TIE-02': async (c) => (await c.query(`
+    WITH t AS (SELECT t.*, greatest(abs(t.resources_sf133 - t.resources_a), abs(t.obligations_sf133 - t.obligations_a)) AS gap
+                 FROM dm_sf133_tie t JOIN dm_load l ON l.id = t.load_id AND l.is_current)
+    SELECT fiscal_year, count(DISTINCT fiscal_month)::int AS months, count(*)::int AS compared,
+           count(*) FILTER (WHERE agrees)::int AS agree,
+           (SELECT string_agg(x.s, ' ') FROM (
+              SELECT format('%s-%s %s, P%s: the SF 133 differs by $%sM.', b.agency_code, b.account_code, b.account_title,
+                            lpad(b.fiscal_month::text, 2, '0'), to_char(b.gap / 1e6, 'FM999,999,990.0')) || coalesce(' ' || b.finding, '') AS s
+                FROM t b WHERE b.fiscal_year = t.fiscal_year AND NOT b.agrees ORDER BY b.gap DESC LIMIT 3) x) AS worst
+      FROM t GROUP BY fiscal_year ORDER BY fiscal_year`)).rows.map((r) => ({
+    fiscal_year: r.fiscal_year, observed: r.agree, expected: r.compared, tolerance: 0,
+    variance_pct: 100 * (r.compared - r.agree) / r.compared,
+    status: r.agree === r.compared ? 'pass' : 'fail',
+    message: `FY${r.fiscal_year}: ${r.agree} of ${r.compared} accounts agree over ${r.months} month${r.months === 1 ? '' : 's'}.`
+      + (r.worst ? ` ${r.worst}` : '') })),
 
   // ---- currency ------------------------------------------------------------
   // Not a check on the extract: a check on how old it is. An execution page is
@@ -2113,6 +2137,7 @@ const CONTROLS = {
       ['timing.json',     'contract_timing',       'scripts/etl_analytics.py --step timing'],
       ['currency.json',   'submission_calendar',   'scripts/etl_analytics.py --step currency'],
       ['months.json',     'account_months',        'scripts/etl_analytics.py --step months'],
+      ['sf133.json',      'sf133_tie',             'scripts/etl_analytics.py --step sf133'],
       ['program.json',    'program_execution',     'scripts/etl_analytics.py --step program'],
       ['crosswalk.json',  'budget_execution_crosswalk', 'scripts/etl_analytics.py --step crosswalk'],
       ['knowledge.json',  'knowledge_bank',        'scripts/etl_analytics.py --step knowledge'],
@@ -2211,7 +2236,7 @@ const CONTROLS = {
         'collapsed_rows','has_detail','accounts','object_classes','activities','has_activity_names','obligations',
         'obligations_direct','obligations_reimbursable'],
       dm_submission_period: ['fiscal_year','fiscal_month','fiscal_quarter','is_quarter',
-        'period_start','period_end','submission_due_date','reveal_date','is_revealed'],
+        'period_start','period_end','submission_due_date','reveal_date','is_revealed','not_filed'],
       dm_fpds_day: ['fiscal_year','day_of_fy','obligation','action_count','cum_obligation','cum_actions'],
       dm_fpds_month: ['fiscal_year','fy_month','month_label','dimension','dim_key','dim_label',
         'obligation','action_count'],
@@ -2242,6 +2267,8 @@ const CONTROLS = {
       dm_account_month: ['fiscal_year','fiscal_month','month_end','submission_period','agency_code',
         'appropriation','resources','obligations','outlays','unobligated','obligations_b',
         'obligations_direct','obligations_reimbursable'],
+      dm_sf133_tie: ['fiscal_year','fiscal_month','agency_code','account_code','account_title',
+        'resources_a','resources_sf133','obligations_a','obligations_sf133','agrees','sf133_published','finding'],
       dm_pb_document: ['pb_year','doc_id','kind','title','format','byte_size','sha256','source_url','downloaded_on'],
       dm_exhibit_tieout: ['pb_year','measure','exhibit','published_b','citation'],
       dm_exhibit_program_link: ['exhibit','account','bli','treasury_account','bli_title',

@@ -5,7 +5,7 @@ import { StatTile, DataTable, DriftBars, BarList, Empty } from '@/components/cha
 import { fmtT, fmtB, fmtM, fmtPct, fmtInt, fmtCount, fmtSignedM } from '@/components/format';
 import Link from 'next/link';
 import { getProvenance, getReconciliation, getVintageDrift, getAwardYears,
-         getFilecSpread } from '@/lib/analytics';
+         getFilecSpread, getSf133Tie } from '@/lib/analytics';
 import { NotLoaded } from '../execution/page';
 
 export const metadata: Metadata = {
@@ -21,9 +21,9 @@ export const metadata: Metadata = {
 export const revalidate = false;
 
 export default async function ReconciliationPage() {
-  const [prov, provAward, rec, drift, awards, spread] = await Promise.all([
+  const [prov, provAward, rec, drift, awards, spread, tie] = await Promise.all([
     getProvenance('file_c_reconciliation'), getProvenance('contract_awards'),
-    getReconciliation(), getVintageDrift(), getAwardYears(), getFilecSpread(),
+    getReconciliation(), getVintageDrift(), getAwardYears(), getFilecSpread(), getSf133Tie(),
   ]);
   if (!rec.length) return <Shell><NotLoaded /></Shell>;
 
@@ -180,6 +180,38 @@ export default async function ReconciliationPage() {
         ) : <Empty />}
         <div className="mt-6"><ProvenanceBar p={provAward} /></div>
       </Section>
+
+      {tie.months.length ? (
+        <Section title="The SF 133 against File A, every account" id="sf133"
+          note="Two reports of the same ledgers: the SF 133 goes to OMB, File A goes to USASpending. Every account is compared in every month that both hold, and a gap is named down to the Treasury account it stands in.">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <StatTile label="Accounts and months that agree" tone="accent"
+              value={`${fmtInt(tie.months.reduce((s, m) => s + m.agree, 0))} of ${fmtInt(tie.months.reduce((s, m) => s + m.compared, 0))}`}
+              sub="Resources and obligations within 1% or $100M" />
+            <StatTile label="Months compared" value={fmtInt(tie.months.length)}
+              sub={`FY${tie.months[0].fiscalYear} to FY${tie.months[tie.months.length - 1].fiscalYear}, as the monthly files arrive`} />
+            <StatTile label="Largest gap" tone={tie.gaps.length ? 'critical' : 'default'}
+              value={tie.gaps.length ? fmtB(Math.abs(tie.gaps[0].obligationsSf133 - tie.gaps[0].obligationsA) || Math.abs(tie.gaps[0].resourcesSf133 - tie.gaps[0].resourcesA)) : 'none'}
+              sub={tie.gaps.length ? `${tie.gaps[0].title}, FY${tie.gaps[0].fiscalYear} P${String(tie.gaps[0].fiscalMonth).padStart(2, '0')}` : 'every account agrees'} />
+          </div>
+          {tie.gaps.length ? (
+            <div className="mt-8">
+              <DataTable
+                head={['Month', 'Account', 'Obligations, SF 133', 'Obligations, File A', 'Resources, SF 133', 'Resources, File A', 'Where it stands']}
+                rows={tie.gaps.map((g) => [
+                  `FY${g.fiscalYear} P${String(g.fiscalMonth).padStart(2, '0')}`, `${g.account} ${g.title ?? ''}`,
+                  fmtB(g.obligationsSf133), fmtB(g.obligationsA), fmtB(g.resourcesSf133), fmtB(g.resourcesA), g.finding ?? '',
+                ])}
+                caption="Accounts outside the tolerance, the largest first. Control TIE-02 keeps the same comparison by year." />
+            </div>
+          ) : null}
+          <Caveat>
+            The SF 133 here is a public copy of OMB&apos;s workbooks{tie.gaps[0]?.published ? `, published ${tie.gaps[0].published}` : ''}. A
+            report corrected after that day differs until a newer copy is held. Until then File A is the safer figure for an
+            account listed above, because it was filed after that copy came out.
+          </Caveat>
+        </Section>
+      ) : null}
 
       <Section title="What would close the gap"
         note="Stated as work, not as a finding — this is the analysis a comptroller-side team would run next.">

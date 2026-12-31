@@ -189,6 +189,17 @@
       "sort_order": 100
     },
     {
+      "key": "sf133_tie",
+      "label": "SF 133 against File A, by account and month",
+      "source_system": "OMB SF 133, Report on Budget Execution and Budgetary Resources, and USASpending account balances (File A)",
+      "source_path": "data/sf133/sf133_lines.parquet, data/usaspending/warehouse/account_periods/file_a",
+      "grain": "fiscal year x fiscal month x account",
+      "description": "Total resources and obligations of every Department account as the SF 133 and File A report them, for every month both hold. Where they differ, the Treasury account the gap stands in.",
+      "refresh_cadence": "monthly, with each submission",
+      "limitations": "The SF 133 is read from a public copy of OMB's workbooks and carries the day that copy was published. A report corrected after that day differs here until a newer copy is held. Accounts File A does not carry, such as financing accounts and foreign military financing, are not compared.",
+      "sort_order": 100
+    },
+    {
       "key": "raw_samples",
       "label": "Raw data samples",
       "source_system": "USASpending account and award downloads (parquet warehouse); OUSD(C) President's Budget -1 exhibit workbooks; USASpending API",
@@ -291,6 +302,15 @@
       "authority": "Treasury USSGL; OMB Circular A-136",
       "severity": "high",
       "sort_order": 40
+    },
+    {
+      "code": "TIE-02",
+      "name": "The SF 133 and File A agree, account by account",
+      "assertion": "For every account and month that both hold, total resources and obligations on the SF 133 are within 1% or $100M of File A.",
+      "rationale": "The two are reports of the same ledgers, one to OMB and one to USASpending. On 30 December 2026 the September SF 133 was found to carry $47.8B more recoveries and obligations for Other Procurement, Air Force than File A, which cancel out and so leave the balance looking right. Only comparing every account finds that. Published with the Treasury account it stands in, never a reason to refuse a load.",
+      "authority": "OMB Circular A-11, Section 130; Treasury USSGL",
+      "severity": "high",
+      "sort_order": 41
     },
     {
       "code": "FILEB-01",
@@ -673,8 +693,8 @@
     {
       "code": "MON-02",
       "name": "Which published months are not held",
-      "assertion": "Every monthly submission revealed since FY2021 is held.",
-      "rationale": "The knowledge base began collecting months on 30 December 2026 and fills in the earlier ones over several mornings. A curve with months missing is honest only if it says which. Published, never a reason to refuse a load.",
+      "assertion": "Every monthly submission revealed since FY2021 that the Department filed is held.",
+      "rationale": "The knowledge base began collecting months on 30 December 2026 and fills in the earlier ones over several mornings. A month the collector asked for and found empty is named and not counted as missing. A curve with months missing is honest only if it says which. Published, never a reason to refuse a load.",
       "authority": "USASpending submission periods",
       "severity": "moderate",
       "sort_order": 341
