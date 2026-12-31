@@ -8,37 +8,24 @@ import { fmtT, fmtInt } from '@/components/format';
 import CaseConsole from '@/components/sbr/CaseConsole';
 import {
   getSbrCase, getSbrExceptions, getSbrCaseFactors, getSbrAccountHistory, getSbrEvents,
-  getSbrCaseKeys,
 } from '@/lib/sbr';
 import { CASE_STATES } from '@/lib/sbr-agent';
 
-// The case record carries state a person entered, which changes between loads
-// and between visits, so this page is rendered PER REQUEST rather than
-// prerendered: `revalidate = 0` makes the segment dynamic.
+// Rendered on first visit and then kept, not at build. Listing every case in
+// generateStaticParams made each build render some 1,520 of these pages, 19,000
+// queries, and from 2026-12-19 most builds died on Neon running out of memory
+// part way through. An empty list turns that into about 700.
 //
-// generateStaticParams is here for routing, not for prerendering. Next 14
-// answers 200 for a `notFound()` raised inside a dynamic segment -- it renders
-// the right page and tells a monitor that a missing record is fine -- so the
-// set of valid case keys is declared instead and `dynamicParams = false` makes
-// an unknown key a routing 404 with the status to match. The cost is that a
-// case key only resolves while its load is current, which is true of the data
-// anyway.
+// A case changes when a load replaces it, which redeploys the site, or when a
+// person writes to it, which calls revalidatePath in lib/sbr-agent. The console
+// also re-reads the record through the API after every write.
 //
-// Because the segment is dynamic, `next build` never executes the queries
-// below. This page has to be REQUESTED against a running server before a
-// release, which is the standing rule here for anything that opts out of
-// static generation.
-// `revalidate = 0` was tried first and defeats the routing constraint: a fully
-// dynamic segment ignores dynamicParams, and Next then answers 200 for the
-// missing case. A short ISR window keeps the constraint (and the 404) while
-// staying close to live; the case's own record is re-read through the API by
-// the console after every write, so a person never waits on the window.
-export const revalidate = 30;
-export const dynamicParams = false;
+// An unknown key answers 404 only while no loading.tsx sits above this segment:
+// a loading boundary sends 200 before the lookup has run.
+export const revalidate = 86400;
 
 export async function generateStaticParams() {
-  const keys = await getSbrCaseKeys(5000);
-  return keys.map((k) => ({ case: k.caseKey }));
+  return [];
 }
 
 export async function generateMetadata({ params }: { params: { case: string } })

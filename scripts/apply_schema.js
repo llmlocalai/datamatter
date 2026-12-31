@@ -22,7 +22,7 @@
  * This used to apply `schema.neon.sql`, which is the FY2027 war-budget schema
  * and not the analytics one, and it connected with `rejectUnauthorized: false`,
  * which encrypts the connection and authenticates nothing. Both are fixed: it
- * applies the analytics schema and the war-budget schema, and it verifies the
+ * applies the analytics schema, and it verifies the
  * server certificate exactly as the loader does.
  */
 const { Pool } = require('pg');
@@ -30,7 +30,7 @@ const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.dirname(__dirname);
-const FILES = ['database/schema.analytics.sql', 'database/war_budget_schema.sql'];
+const FILES = ['database/schema.analytics.sql'];
 
 function databaseUrl() {
   if (process.env.DATABASE_URL) return process.env.DATABASE_URL;

@@ -75,7 +75,7 @@ YEARS = [
        note='Part 1 publishes no non-compliance column. U.S. Special Operations Command has no row in the FY2024 entity table; the rows that are there foot to the published total, so this is an absence in the source rather than a dropped row.'),
   dict(fiscal_year=2025, nfrs_closed=1004, nfrs_reissued=None, nfrs_new=None, nfrs_issued=2473,
        mw_total=None, noncompliance_total=None, mw_agency_wide=26,
-       note='DODIG-2026-032 publishes no NFR counts. Issued and closed are GAO’s figures for the FY2025 audit; GAO separately reports 2,972 NFRs open, a cumulative balance that is not comparable with the issued count.'),
+       note='DODIG-2026-032 publishes no NFR counts. Issued and closed are GAO’s figures for the FY2025 audit; GAO separately reports 2,972 NFRs open at the end of FY2024, a cumulative balance that is not comparable with the issued count.'),
 ]
 for y in YEARS:
     y['opinion'] = 'Disclaimer of opinion'
@@ -724,7 +724,7 @@ OBJECT = {
   control=('Departmental oversight of Component corrective action plans, with validation that a remediated control actually operates before the finding is closed.', D),
   failure=('Corrective actions were closed without validation and findings recurred; remediation progress was tracked by plan status rather than by control performance.', D),
   root_cause=('Closure is reported by the organisation that owns the corrective action, against milestones it set. A plan can complete on schedule while the control it was meant to install never operates, and nothing in the reporting chain distinguishes the two. This is the weakness that makes the others durable, and it is why an NFR count falling is not evidence that anything was fixed.', D),
-  exposure=('Not published at this grain. 2,473 NFRs were issued and 1,004 closed in FY2025, against 2,972 open.', R),
+  exposure=('Not published at this grain. 2,473 NFRs were issued and 1,004 closed in FY2025, against 2,972 open at the end of FY2024.', R),
   evidence=('Auditors tested closed corrective actions for evidence that the control operates, and reissued findings whose remediation had been reported complete.', D),
   remediation=('Departmental remediation governance, including the joint task force established for the FY2028 target; reissued every year since FY2018.', D),
   relationship='A finding should close only when the control it concerns is shown to operate, in a period after the remediation.',

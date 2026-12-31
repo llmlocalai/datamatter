@@ -17,7 +17,7 @@ hand-adjusted; every number is reproducible from the queries in
 
 | Layer | Source | Vintage / period |
 |---|---|---|
-| Budget | FY2027 President's Budget exhibits P-1 and R-1 (`database/war_budget_cache/FY2027/{p1,r1}_display.xlsx`) | published 2026-08-15 |
+| Budget | FY2027 President's Budget exhibits P-1 and R-1 (`{p1,r1}_display_2026-08-24.xlsx` in the knowledge base, `11-Budget-Justification/_Archive/FY2027/_Year-Level/`) | published 2026-08-15 |
 | Execution | USASpending contract award warehouse | `vintage=2026-08-06`, warehouse mtime 2026-08-21 |
 | Accounts | USASpending File A, File C | File A mtime 2026-08-21; File C mtime 2026-08-15 |
 | Audit | DoD OIG DODIG-2026-032; FY2025 AFR; HASC hearing records | seed vintage 2026-09-08 |

@@ -276,19 +276,22 @@ export async function getPbLeaves(pbYear: number, request: number, dims: PbDim[]
       LIMIT $${params.length}`, params);
 }
 
-/** The cataloged FY2027 source files, for the document panel. */
-export async function getPbDocuments(fiscalYear = 2027) {
+export interface PbDocument {
+  id: string; docCode: string; name: string; format: string; byteSize: number; sourceUrl: string;
+}
+
+/** The files on the Comptroller's budget page for one book, as the knowledge base
+ *  holds them. Empty on a database migrated ahead of its first load. */
+export async function getPbDocuments(pbYear: number): Promise<PbDocument[]> {
   const rows = await query<any>(
-    `SELECT id, doc_code, title, format, byte_size, has_bytes, source_url
-       FROM war_budget_document WHERE fiscal_year = $1
-      ORDER BY has_bytes DESC, doc_code, format`, [fiscalYear]).catch((e: any) => {
+    `SELECT d.doc_id, d.kind, d.title, d.format, d.byte_size, d.source_url
+       FROM dm_pb_document d JOIN dm_load l ON l.id = d.load_id AND l.is_current
+      WHERE d.pb_year = $1 ORDER BY d.doc_id`, [pbYear]).catch((e: any) => {
     if (e?.code === '42P01') return [];
     throw e;
   });
   return rows.map((r: any) => ({
-    id: Number(r.id), docCode: r.doc_code,
-    name: r.title || (r.source_url ? String(r.source_url).split('/').pop() : 'document'),
-    format: r.format, byteSize: Number(r.byte_size) || 0,
-    hasBytes: !!r.has_bytes, sourceUrl: r.source_url || '',
+    id: r.doc_id, docCode: r.kind, name: r.title, format: r.format,
+    byteSize: Number(r.byte_size), sourceUrl: r.source_url,
   }));
 }

@@ -108,7 +108,7 @@
       "grain": "Reported metric",
       "description": "Audit opinion, material weakness counts and scope limitations, read from the Agency Financial Report rather than inferred from file counts.",
       "refresh_cadence": "annual",
-      "limitations": "Read via the curated wiki summary of the AFR, which is a secondary read of a primary document. Each row records which it is.",
+      "limitations": "Typed from the report, DoD OIG and GAO documents each row cites. scripts/check_seeds.py finds each figure in the knowledge base's copy of that document.",
       "sort_order": 60
     },
     {
@@ -137,7 +137,7 @@
       "key": "pb_display",
       "label": "President's Budget \"-1\" display tables, all seven exhibits",
       "source_system": "DoD Comptroller budget materials, FY2026 and FY2027 President's Budget",
-      "source_path": "knowledge-bank/DOD-FM-Knowledge-Bank/11-Budget-Justification/_Archive",
+      "source_path": "knowledge-bank/DOD-FM-Knowledge-Bank/11-Budget-Justification/_Archive; _raw/11-Budget-Justification/_catalog/tracking.csv",
       "grain": "book x exhibit x appropriation x budget activity x sub-activity x budget line item x fiscal year",
       "description": "All seven \"-1\" display tables -- C-1, M-1, O-1, P-1, P-1R, R-1, RF-1 -- for the latest two President's Budget books, keeping the hierarchy the exhibit is printed in so the request can be drilled into rather than listed flat. Each row carries the fiscal year's total, its mandatory half, the column the figure came from, and whether the row is money, a negative offset the published total includes, or a memo restatement that must never be summed.",
       "refresh_cadence": "annual, on publication of each President's Budget",
@@ -152,7 +152,7 @@
       "grain": "fiscal year x Treasury account x object class x program activity x direct or reimbursable x emergency fund code",
       "description": "File B published at the grain it is reported at rather than as one row per fiscal year: obligations, undelivered and delivered orders unpaid, prepaid and paid outlays, deobligations, and the upward and downward adjustments to prior-year orders, for every Treasury account in Department scope. Each account carries the period of availability read as a fund life, because annual authority expires on 30 September and multi-year and no-year authority does not. Each account also carries its program year -- the beginning of its period of availability -- so a fiscal year's execution can be split into the current year's money and the prior years' money still executing in it.",
       "refresh_cadence": "monthly, as the Department's submissions are published",
-      "limitations": "One submission per fiscal year is held, so there is no within-year series in the account chain at all -- this file gives the Department's position, never a curve, and within-year timing can only be read from contract action dates, which cover a third of obligations. The current fiscal year is period-to-date at its latest submission and is not comparable with a closed year without saying so. From the FY2026 submission the program activity name is null on every row, so an activity can be identified by its reporting key but not read. Rows that differ only by reporting key and repeat one figure are counted once, which is a repair of a source defect rather than a property of the file. Detail is carried for the three most recent fiscal years; earlier years are held as account and object-class rollups. Direct and reimbursable obligations are carried separately and every execution figure defaults to direct: reimbursable work is paid back by a customer, and when the customer is another Department account the same work is already that customer's direct obligation.",
+      "limitations": "One submission per fiscal year is read here, so this gives the Department's position, not a curve. The months are in account_months. The current fiscal year is period-to-date at its latest submission and is not comparable with a closed year without saying so. From the FY2026 submission the program activity name is null on every row, so an activity can be identified by its reporting key but not read. Rows that differ only by reporting key and repeat one figure are counted once, which is a repair of a source defect rather than a property of the file. Detail is carried for the three most recent fiscal years; earlier years are held as account and object-class rollups. Direct and reimbursable obligations are carried separately and every execution figure defaults to direct: reimbursable work is paid back by a customer, and when the customer is another Department account the same work is already that customer's direct obligation.",
       "sort_order": 98
     },
     {
@@ -170,18 +170,29 @@
       "key": "submission_calendar",
       "label": "USASpending submission calendar",
       "source_system": "USASpending API, /api/v2/references/submission_periods/",
-      "source_path": "https://api.usaspending.gov/api/v2/references/submission_periods/",
+      "source_path": "knowledge-bank/DOD-FM-Knowledge-Bank/04-Reference-Data/USAspending/Reference-Master-Data/submission_periods.json",
       "grain": "fiscal year x fiscal period",
       "description": "Every agency submission window with the date its data was revealed to the public record. It is the only thing here that says what is AVAILABLE, as against what this warehouse happens to hold, and it is what makes the currency of every account figure on this site measurable rather than assumed.",
-      "refresh_cadence": "monthly, with each submission window",
-      "limitations": "Fetched over the network and therefore the one extract here that can fail without the load failing: where it cannot be reached nothing is written, the previous calendar stays with its own fetch date, and the page reports on that date rather than implying it is current. It describes the government-wide calendar, not any one agency's compliance with it -- a period being revealed does not guarantee that the Department submitted into it.",
+      "refresh_cadence": "daily, by the knowledge base's collector",
+      "limitations": "Read from the knowledge base, whose collector fetches it each morning. The vintage is the day it was fetched, and the page reports on that date. It describes the government-wide calendar, not any one agency's compliance with it: a period being revealed does not guarantee that the Department submitted into it.",
+      "sort_order": 100
+    },
+    {
+      "key": "account_months",
+      "label": "Files A and B by month",
+      "source_system": "USASpending account balances (File A) and account breakdown (File B), one submission per month",
+      "source_path": "data/usaspending/warehouse/account_periods",
+      "grain": "fiscal year x fiscal month x component x appropriation",
+      "description": "The Department's budgetary resources, obligations and outlays at the end of every month held, with File B's direct and reimbursable split. Collected and merged by the knowledge base.",
+      "refresh_cadence": "monthly, with each submission; earlier months as the collector fills them in",
+      "limitations": "Every figure is a position to date. A month's own activity is its position less the month before, so it needs both months. October and November are filed together. MON-02 lists the months not held yet. An earlier month is the version USASpending publishes now, which can include corrections made after it was first filed.",
       "sort_order": 100
     },
     {
       "key": "raw_samples",
       "label": "Raw data samples",
       "source_system": "USASpending account and award downloads (parquet warehouse); OUSD(C) President's Budget -1 exhibit workbooks; USASpending API",
-      "source_path": "data/usaspending/warehouse/**; knowledge-bank/DOD-FM-Knowledge-Bank/11-Budget-Justification/_Archive/FY*/_Year-Level/*.xlsx; api.usaspending.gov/api/v2/references/submission_periods/",
+      "source_path": "data/usaspending/warehouse/**; knowledge-bank/DOD-FM-Knowledge-Bank/11-Budget-Justification/_Archive/FY*/_Year-Level/*.xlsx; knowledge-bank/DOD-FM-Knowledge-Bank/04-Reference-Data/USAspending/Reference-Master-Data/submission_periods.json",
       "grain": "One row per source file (dm_raw_source) and one row per sample record (dm_raw_row): the first five records of each file, every column",
       "description": "The files the extract reads, before anything is done to them. For every source a figure on this site comes from -- File A, File B, the three File C award-financial files, the FPDS contract transactions, the assistance transactions, each President's Budget exhibit workbook, and the submission calendar -- the first five records with every column the file carries, in file order and under the file's own names. Parquet samples come from the newest fiscal-year partition (or, for award files, the newest vintage and fiscal year); workbooks from their first sheet, with the rows printed above the header kept. Values are stored as the text the file holds.",
       "refresh_cadence": "With every extract (scripts/etl_analytics.py --step raw, included in --step all)",
@@ -213,8 +224,8 @@
     {
       "key": "execution_chain",
       "label": "Funds-distribution chain and execution lag",
-      "source_system": "File A + File B + FPDS action dates + the curated appropriation calendar",
-      "source_path": "accounts/file_a, accounts/file_b, contracts/, database/seed_approp_calendar.json",
+      "source_system": "File A + File B + FPDS action dates + the curated appropriation calendar + OMB SF 132 approval dates",
+      "source_path": "accounts/file_a, accounts/file_b, contracts/, database/seed_approp_calendar.json, data/reference/apportion.sqlite",
       "grain": "Fiscal year x component x colour of money x object class major group",
       "description": "For the year's OWN appropriation: when authority arrived and at what rate, when execution actually started and on what type of spending, how long each observable link took, and what a continuing resolution costs in execution days measured from this Department's own six years. Four bases, never mixed: File A and File B measured and complete but carrying no within-year timing; the appropriation calendar measured and dated; the execution ramp measured but censored, an upper bound taken from the fraction of contract dollars that name their Treasury account; and the interior of the distribution chain assumed, because apportionment, allocation, allotment and sub-allotment appear in no published file.",
       "refresh_cadence": "With the warehouse; the calendar changes when a law is enacted",
@@ -651,6 +662,24 @@
       "sort_order": 340
     },
     {
+      "code": "MON-01",
+      "name": "The monthly account figures add up",
+      "assertion": "In every month held, the components sum to the Department's resources, obligations, outlays and direct obligations to within $1. The month the yearly tables hold equals the Statement of Budgetary Resources and File B.",
+      "rationale": "The monthly series is a second reading of the same files. If it disagrees with the yearly one, one of the two is wrong and the page would show both. Blocks the load.",
+      "authority": "OMB Circular A-11, Section 130; Treasury USSGL",
+      "severity": "critical",
+      "sort_order": 341
+    },
+    {
+      "code": "MON-02",
+      "name": "Which published months are not held",
+      "assertion": "Every monthly submission revealed since FY2021 is held.",
+      "rationale": "The knowledge base began collecting months on 30 December 2026 and fills in the earlier ones over several mornings. A curve with months missing is honest only if it says which. Published, never a reason to refuse a load.",
+      "authority": "USASpending submission periods",
+      "severity": "moderate",
+      "sort_order": 341
+    },
+    {
       "code": "POA-01",
       "name": "Every account is filed under the program year its symbol states",
       "assertion": "For every File A and File B account in Department scope, the beginning and ending periods of availability carried by the extract equal the two years written into the Treasury account symbol, and every account without a program year is a no-year account.",
@@ -931,7 +960,7 @@
     }
   ],
   "audit_posture": {
-    "vintage": "2026-09-08",
+    "vintage": "2026-12-30",
     "rows": [
       {
         "fiscal_year": 2025,
@@ -940,8 +969,9 @@
         "value_kind": "text",
         "value_text": "Disclaimer of opinion",
         "citation": "DoD FY2025 Agency Financial Report; DoD OIG report DODIG-2026-032",
-        "note": "Secondary read via the curated DoD-FM wiki page, last verified 2026-07-26.",
-        "sort_order": 10
+        "note": "Read from the report, 2026-12-30.",
+        "sort_order": 10,
+        "kb_file": "_raw/07-Financial-Statements-and-Audit-Reports/DoD-OIG-Financial-Statement-Audits/FY2025/DODIG-2026-032_*.pdf"
       },
       {
         "fiscal_year": 2025,
@@ -950,8 +980,9 @@
         "metric_value": 69,
         "value_kind": "count",
         "citation": "DoD FY2025 Agency Financial Report, FMFIA assurance statement",
-        "note": "Secondary read via the curated DoD-FM wiki page, last verified 2026-07-26.",
-        "sort_order": 20
+        "note": "Read from the report, 2026-12-30.",
+        "sort_order": 20,
+        "kb_file": "07-Financial-Statements-and-Audit-Reports/DoD-Wide/DoD_FY2025_Agency-Financial-Report.pdf"
       },
       {
         "fiscal_year": 2025,
@@ -960,8 +991,9 @@
         "metric_value": 39,
         "value_kind": "count",
         "citation": "DoD FY2025 Agency Financial Report, FMFIA assurance statement",
-        "note": "Secondary read via the curated DoD-FM wiki page, last verified 2026-07-26.",
-        "sort_order": 30
+        "note": "Read from the report, 2026-12-30.",
+        "sort_order": 30,
+        "kb_file": "07-Financial-Statements-and-Audit-Reports/DoD-Wide/DoD_FY2025_Agency-Financial-Report.pdf"
       },
       {
         "fiscal_year": 2025,
@@ -970,8 +1002,9 @@
         "metric_value": 43,
         "value_kind": "percent",
         "citation": "DoD OIG report DODIG-2026-032",
-        "note": "Secondary read via the curated DoD-FM wiki page, last verified 2026-07-26.",
-        "sort_order": 40
+        "note": "Read from the report, 2026-12-30.",
+        "sort_order": 40,
+        "kb_file": "_raw/07-Financial-Statements-and-Audit-Reports/DoD-OIG-Financial-Statement-Audits/FY2025/DODIG-2026-032_*.pdf"
       },
       {
         "fiscal_year": 2025,
@@ -980,8 +1013,9 @@
         "metric_value": 64,
         "value_kind": "percent",
         "citation": "DoD OIG report DODIG-2026-032",
-        "note": "Secondary read via the curated DoD-FM wiki page, last verified 2026-07-26.",
-        "sort_order": 50
+        "note": "Read from the report, 2026-12-30.",
+        "sort_order": 50,
+        "kb_file": "_raw/07-Financial-Statements-and-Audit-Reports/DoD-OIG-Financial-Statement-Audits/FY2025/DODIG-2026-032_*.pdf"
       },
       {
         "fiscal_year": 2025,
@@ -990,8 +1024,9 @@
         "metric_value": 18900000000,
         "value_kind": "dollars",
         "citation": "DoD OIG report DODIG-2026-032",
-        "note": "Named quantified misstatement. Secondary read via the curated DoD-FM wiki page.",
-        "sort_order": 60
+        "note": "Named quantified misstatement. Read from the report, 2026-12-30.",
+        "sort_order": 60,
+        "kb_file": "_raw/07-Financial-Statements-and-Audit-Reports/DoD-OIG-Financial-Statement-Audits/FY2025/DODIG-2026-032_*.pdf"
       },
       {
         "fiscal_year": 2025,
@@ -1001,7 +1036,8 @@
         "value_kind": "dollars",
         "citation": "DoD FY2025 Agency Financial Report",
         "note": "AFR presentation basis differs from the File A extract on this site; the two are not expected to tie.",
-        "sort_order": 70
+        "sort_order": 70,
+        "kb_file": "07-Financial-Statements-and-Audit-Reports/DoD-Wide/DoD_FY2025_Agency-Financial-Report.pdf"
       },
       {
         "fiscal_year": 2025,
@@ -1010,18 +1046,20 @@
         "metric_value": 153300000000,
         "value_kind": "dollars",
         "citation": "DoD FY2025 Agency Financial Report",
-        "note": "Secondary read via the curated DoD-FM wiki page.",
-        "sort_order": 80
+        "note": "Read from the report, 2026-12-30.",
+        "sort_order": 80,
+        "kb_file": "07-Financial-Statements-and-Audit-Reports/DoD-Wide/DoD_FY2025_Agency-Financial-Report.pdf"
       },
       {
         "fiscal_year": 2025,
         "metric_key": "designation",
         "metric_label": "Departmental designation used in the FY2025 AFR",
         "value_kind": "text",
-        "value_text": "Department of War, per Executive Order 14347",
+        "value_text": "Department of Defense in the report itself, because it is a statutory report",
         "citation": "DoD FY2025 Agency Financial Report; Executive Order 14347",
-        "note": "This is why the site uses Department of War in framing while retaining DoD wherever it names a data field or source system.",
-        "sort_order": 90
+        "note": "The report says it may use Department of War in non-statutory communications under Executive Order 14347, and its signed letters do. This site uses Department of War in framing on that basis, and keeps DoD wherever it names a data field or source system.",
+        "sort_order": 90,
+        "kb_file": "07-Financial-Statements-and-Audit-Reports/DoD-Wide/DoD_FY2025_Agency-Financial-Report.pdf"
       },
       {
         "fiscal_year": 2025,
@@ -1030,8 +1068,9 @@
         "metric_value": 26,
         "value_kind": "count",
         "citation": "DoD OIG report DODIG-2026-032 (independent auditor's report on the FY2025 financial statements)",
-        "note": "Distinct from the FMFIA self-assessed counts above (mw_financial_reporting, mw_operational): this is the auditor's own material-weakness count from the FY2025 financial-statement audit, down from 28 in FY2024. The two frameworks are not comparable and must not be summed or substituted for one another. Secondary read of DODIG-2026-032, verified 2026-09-08.",
-        "sort_order": 95
+        "note": "Distinct from the FMFIA self-assessed counts above (mw_financial_reporting, mw_operational): this is the auditor's own material-weakness count from the FY2025 financial-statement audit, down from 28 in FY2024. The two frameworks are not comparable and must not be summed or substituted for one another. Read from the report, 2026-12-30.",
+        "sort_order": 95,
+        "kb_file": "_raw/07-Financial-Statements-and-Audit-Reports/DoD-OIG-Financial-Statement-Audits/FY2025/DODIG-2026-032_*.pdf"
       },
       {
         "fiscal_year": 2024,
@@ -1039,9 +1078,10 @@
         "metric_label": "Material weaknesses identified by the independent auditor (FY2024, for comparison)",
         "metric_value": 28,
         "value_kind": "count",
-        "citation": "DoD OIG report DODIG-2026-032, prior-year comparison as reported",
+        "citation": "DoD OIG report DODIG-2025-074",
         "note": "Carried here only to show the FY2025 auditor-identified count moved by −2 year over year. Verified 2026-09-08.",
-        "sort_order": 96
+        "sort_order": 96,
+        "kb_file": "_raw/07-Financial-Statements-and-Audit-Reports/DoD-OIG-Financial-Statement-Audits/FY2024/DODIG-2025-074_*.pdf"
       },
       {
         "fiscal_year": 2025,
@@ -1051,7 +1091,8 @@
         "value_kind": "count",
         "citation": "DoD OIG report DODIG-2026-032",
         "note": "Below the material-weakness threshold but still reported by the auditor. Verified 2026-09-08.",
-        "sort_order": 97
+        "sort_order": 97,
+        "kb_file": "_raw/07-Financial-Statements-and-Audit-Reports/DoD-OIG-Financial-Statement-Audits/FY2025/DODIG-2026-032_*.pdf"
       },
       {
         "fiscal_year": 2025,
@@ -1061,7 +1102,8 @@
         "value_kind": "count",
         "citation": "DoD OIG report DODIG-2026-032",
         "note": "Of the Department's standalone reporting entities. See scope_assets and scope_resources above for their combined share of total assets and budgetary resources. Verified 2026-09-08.",
-        "sort_order": 98
+        "sort_order": 98,
+        "kb_file": "_raw/07-Financial-Statements-and-Audit-Reports/DoD-OIG-Financial-Statement-Audits/FY2025/DODIG-2026-032_*.pdf"
       },
       {
         "fiscal_year": 2025,
@@ -1071,7 +1113,8 @@
         "value_kind": "count",
         "citation": "GAO-26-109115, DOD Financial Management: Questions Associated with New Financial Audit Approach",
         "note": "FY2018 through FY2025. Read via GAO's report on DoD's revised audit approach, verified 2026-09-08.",
-        "sort_order": 99
+        "sort_order": 99,
+        "kb_file": "_raw/12-Oversight/GAO-DoD-Financial-Management/FY2026/gao-26-109115.pdf"
       },
       {
         "fiscal_year": 2025,
@@ -1081,17 +1124,19 @@
         "value_kind": "count",
         "citation": "GAO-26-109115",
         "note": "NFRs are the auditor's formal findings mechanism, issued against specific control or evidentiary gaps. Verified 2026-09-08.",
-        "sort_order": 100
+        "sort_order": 100,
+        "kb_file": "_raw/12-Oversight/GAO-DoD-Financial-Management/FY2026/gao-26-109115.pdf"
       },
       {
         "fiscal_year": 2025,
         "metric_key": "nfr_open",
-        "metric_label": "NFRs open at fiscal year-end",
+        "metric_label": "NFRs open at the end of FY2024",
         "metric_value": 2972,
         "value_kind": "count",
         "citation": "GAO-26-109115",
-        "note": "Cumulative open items, not limited to FY2025 issuances; only 1,004 of these were closed by auditors during FY2025 (see nfr_closed). Verified 2026-09-08.",
-        "sort_order": 101
+        "note": "The findings auditors carried into FY2025, as GAO counts them. They closed 1,004 of these during FY2025 (see nfr_closed). Read from the report, 2026-12-30.",
+        "sort_order": 101,
+        "kb_file": "_raw/12-Oversight/GAO-DoD-Financial-Management/FY2026/gao-26-109115.pdf"
       },
       {
         "fiscal_year": 2025,
@@ -1101,7 +1146,8 @@
         "value_kind": "count",
         "citation": "GAO-26-109115",
         "note": "Of 2,972 open items. A closure rate under 35% in the year the count is drawn from. Verified 2026-09-08.",
-        "sort_order": 102
+        "sort_order": 102,
+        "kb_file": "_raw/12-Oversight/GAO-DoD-Financial-Management/FY2026/gao-26-109115.pdf"
       },
       {
         "fiscal_year": 2025,
@@ -1111,7 +1157,8 @@
         "value_text": "Established March 2026",
         "citation": "GAO-26-109115",
         "note": "A centralized, substantive-testing effort — validating account balances directly rather than relying primarily on remediated internal controls — that supersedes the prior decentralized FIAR remediation approach for this push toward a clean opinion. GAO's report raises open questions about this approach; see the strategy section on this page. Verified 2026-09-08.",
-        "sort_order": 103
+        "sort_order": 103,
+        "kb_file": "_raw/12-Oversight/GAO-DoD-Financial-Management/FY2026/gao-26-109115.pdf"
       },
       {
         "fiscal_year": 2025,
@@ -1121,7 +1168,8 @@
         "value_kind": "dollars",
         "citation": "GAO-26-109115",
         "note": "Verified 2026-09-08.",
-        "sort_order": 104
+        "sort_order": 104,
+        "kb_file": "_raw/12-Oversight/GAO-DoD-Financial-Management/FY2026/gao-26-109115.pdf"
       },
       {
         "fiscal_year": 2025,
@@ -1131,7 +1179,8 @@
         "value_text": "Consolidated Defense Working Capital Fund",
         "citation": "GAO-26-109115",
         "note": "Verified 2026-09-08.",
-        "sort_order": 105
+        "sort_order": 105,
+        "kb_file": "_raw/12-Oversight/GAO-DoD-Financial-Management/FY2026/gao-26-109115.pdf"
       },
       {
         "fiscal_year": 2025,
@@ -1141,7 +1190,8 @@
         "value_text": "DoD-wide consolidated financial statements",
         "citation": "GAO-26-109115",
         "note": "Verified 2026-09-08.",
-        "sort_order": 106
+        "sort_order": 106,
+        "kb_file": "_raw/12-Oversight/GAO-DoD-Financial-Management/FY2026/gao-26-109115.pdf"
       }
     ]
   },
@@ -1314,7 +1364,7 @@
       "definition": "Grouping of a transaction type, e.g. 46 Payments from Current Appropriations.",
       "is_sloa": true,
       "candidate_fields": [],
-      "authority": "DoD Standard Line of Accounting/Accounting Classification memorandum, OUSD(C), 14 September 2012, as enumerated in DLMS Approved Change 1043"
+      "authority": "DoD Standard Line of Accounting/Accounting Classification memorandum, OUSD(C), 14 September 2012"
     },
     {
       "sort_order": 20,
@@ -1325,7 +1375,7 @@
       "candidate_fields": [
         "allocation_transfer_agency_identifier_code"
       ],
-      "authority": "DoD Standard Line of Accounting/Accounting Classification memorandum, OUSD(C), 14 September 2012, as enumerated in DLMS Approved Change 1043"
+      "authority": "DoD Standard Line of Accounting/Accounting Classification memorandum, OUSD(C), 14 September 2012"
     },
     {
       "sort_order": 30,
@@ -1336,7 +1386,7 @@
       "candidate_fields": [
         "agency_identifier_code"
       ],
-      "authority": "DoD Standard Line of Accounting/Accounting Classification memorandum, OUSD(C), 14 September 2012, as enumerated in DLMS Approved Change 1043"
+      "authority": "DoD Standard Line of Accounting/Accounting Classification memorandum, OUSD(C), 14 September 2012"
     },
     {
       "sort_order": 40,
@@ -1347,7 +1397,7 @@
       "candidate_fields": [
         "beginning_period_of_availability"
       ],
-      "authority": "DoD Standard Line of Accounting/Accounting Classification memorandum, OUSD(C), 14 September 2012, as enumerated in DLMS Approved Change 1043"
+      "authority": "DoD Standard Line of Accounting/Accounting Classification memorandum, OUSD(C), 14 September 2012"
     },
     {
       "sort_order": 50,
@@ -1358,7 +1408,7 @@
       "candidate_fields": [
         "ending_period_of_availability"
       ],
-      "authority": "DoD Standard Line of Accounting/Accounting Classification memorandum, OUSD(C), 14 September 2012, as enumerated in DLMS Approved Change 1043"
+      "authority": "DoD Standard Line of Accounting/Accounting Classification memorandum, OUSD(C), 14 September 2012"
     },
     {
       "sort_order": 60,
@@ -1369,7 +1419,7 @@
       "candidate_fields": [
         "availability_type_code"
       ],
-      "authority": "DoD Standard Line of Accounting/Accounting Classification memorandum, OUSD(C), 14 September 2012, as enumerated in DLMS Approved Change 1043"
+      "authority": "DoD Standard Line of Accounting/Accounting Classification memorandum, OUSD(C), 14 September 2012"
     },
     {
       "sort_order": 70,
@@ -1380,7 +1430,7 @@
       "candidate_fields": [
         "main_account_code"
       ],
-      "authority": "DoD Standard Line of Accounting/Accounting Classification memorandum, OUSD(C), 14 September 2012, as enumerated in DLMS Approved Change 1043"
+      "authority": "DoD Standard Line of Accounting/Accounting Classification memorandum, OUSD(C), 14 September 2012"
     },
     {
       "sort_order": 80,
@@ -1391,7 +1441,7 @@
       "candidate_fields": [
         "sub_account_code"
       ],
-      "authority": "DoD Standard Line of Accounting/Accounting Classification memorandum, OUSD(C), 14 September 2012, as enumerated in DLMS Approved Change 1043"
+      "authority": "DoD Standard Line of Accounting/Accounting Classification memorandum, OUSD(C), 14 September 2012"
     },
     {
       "sort_order": 90,
@@ -1400,7 +1450,7 @@
       "definition": "Replaces transaction codes, e.g. DISB for a disbursement. Carries the Treasury cash-reporting meaning of the event.",
       "is_sloa": true,
       "candidate_fields": [],
-      "authority": "DoD Standard Line of Accounting/Accounting Classification memorandum, OUSD(C), 14 September 2012, as enumerated in DLMS Approved Change 1043"
+      "authority": "DoD Standard Line of Accounting/Accounting Classification memorandum, OUSD(C), 14 September 2012"
     },
     {
       "sort_order": 100,
@@ -1411,7 +1461,7 @@
       "candidate_fields": [
         "object_class_code"
       ],
-      "authority": "DoD Standard Line of Accounting/Accounting Classification memorandum, OUSD(C), 14 September 2012, as enumerated in DLMS Approved Change 1043"
+      "authority": "DoD Standard Line of Accounting/Accounting Classification memorandum, OUSD(C), 14 September 2012"
     },
     {
       "sort_order": 110,
@@ -1422,7 +1472,7 @@
       "candidate_fields": [
         "direct_or_reimbursable_funding_source"
       ],
-      "authority": "DoD Standard Line of Accounting/Accounting Classification memorandum, OUSD(C), 14 September 2012, as enumerated in DLMS Approved Change 1043"
+      "authority": "DoD Standard Line of Accounting/Accounting Classification memorandum, OUSD(C), 14 September 2012"
     },
     {
       "sort_order": 120,
@@ -1433,7 +1483,7 @@
       "candidate_fields": [
         "budget_line_item"
       ],
-      "authority": "DoD Standard Line of Accounting/Accounting Classification memorandum, OUSD(C), 14 September 2012, as enumerated in DLMS Approved Change 1043"
+      "authority": "DoD Standard Line of Accounting/Accounting Classification memorandum, OUSD(C), 14 September 2012"
     },
     {
       "sort_order": 130,
@@ -1442,7 +1492,7 @@
       "definition": "The country, customer or U.S. programme receiving the product or service.",
       "is_sloa": true,
       "candidate_fields": [],
-      "authority": "DoD Standard Line of Accounting/Accounting Classification memorandum, OUSD(C), 14 September 2012, as enumerated in DLMS Approved Change 1043"
+      "authority": "DoD Standard Line of Accounting/Accounting Classification memorandum, OUSD(C), 14 September 2012"
     },
     {
       "sort_order": 140,
@@ -1451,7 +1501,7 @@
       "definition": "Identifies the military department or agency executing a foreign military sale.",
       "is_sloa": true,
       "candidate_fields": [],
-      "authority": "DoD Standard Line of Accounting/Accounting Classification memorandum, OUSD(C), 14 September 2012, as enumerated in DLMS Approved Change 1043"
+      "authority": "DoD Standard Line of Accounting/Accounting Classification memorandum, OUSD(C), 14 September 2012"
     },
     {
       "sort_order": 150,
@@ -1460,7 +1510,7 @@
       "definition": "Identifies the foreign military sales or security cooperation contractual sales agreement.",
       "is_sloa": true,
       "candidate_fields": [],
-      "authority": "DoD Standard Line of Accounting/Accounting Classification memorandum, OUSD(C), 14 September 2012, as enumerated in DLMS Approved Change 1043"
+      "authority": "DoD Standard Line of Accounting/Accounting Classification memorandum, OUSD(C), 14 September 2012"
     },
     {
       "sort_order": 160,
@@ -1469,7 +1519,7 @@
       "definition": "Identifies the detailed line-item requirement within a case.",
       "is_sloa": true,
       "candidate_fields": [],
-      "authority": "DoD Standard Line of Accounting/Accounting Classification memorandum, OUSD(C), 14 September 2012, as enumerated in DLMS Approved Change 1043"
+      "authority": "DoD Standard Line of Accounting/Accounting Classification memorandum, OUSD(C), 14 September 2012"
     },
     {
       "sort_order": 170,
@@ -1478,7 +1528,7 @@
       "definition": "Formerly the limit. Useful for financial reporting, e.g. 2504.",
       "is_sloa": true,
       "candidate_fields": [],
-      "authority": "DoD Standard Line of Accounting/Accounting Classification memorandum, OUSD(C), 14 September 2012, as enumerated in DLMS Approved Change 1043"
+      "authority": "DoD Standard Line of Accounting/Accounting Classification memorandum, OUSD(C), 14 September 2012"
     },
     {
       "sort_order": 180,
@@ -1487,7 +1537,7 @@
       "definition": "Synonymous with the Treasury disbursing station symbol number for each disbursing office.",
       "is_sloa": true,
       "candidate_fields": [],
-      "authority": "DoD Standard Line of Accounting/Accounting Classification memorandum, OUSD(C), 14 September 2012, as enumerated in DLMS Approved Change 1043"
+      "authority": "DoD Standard Line of Accounting/Accounting Classification memorandum, OUSD(C), 14 September 2012"
     },
     {
       "sort_order": 190,
@@ -1496,7 +1546,7 @@
       "definition": "The fiscal station number; identifies the accounting system responsible for the event.",
       "is_sloa": true,
       "candidate_fields": [],
-      "authority": "DoD Standard Line of Accounting/Accounting Classification memorandum, OUSD(C), 14 September 2012, as enumerated in DLMS Approved Change 1043"
+      "authority": "DoD Standard Line of Accounting/Accounting Classification memorandum, OUSD(C), 14 September 2012"
     },
     {
       "sort_order": 200,
@@ -1505,7 +1555,7 @@
       "definition": "Cost object supporting cost accounting standards, defined by the Component.",
       "is_sloa": true,
       "candidate_fields": [],
-      "authority": "DoD Standard Line of Accounting/Accounting Classification memorandum, OUSD(C), 14 September 2012, as enumerated in DLMS Approved Change 1043"
+      "authority": "DoD Standard Line of Accounting/Accounting Classification memorandum, OUSD(C), 14 September 2012"
     },
     {
       "sort_order": 210,
@@ -1514,7 +1564,7 @@
       "definition": "Cost object supporting cost accounting standards, defined by the Component.",
       "is_sloa": true,
       "candidate_fields": [],
-      "authority": "DoD Standard Line of Accounting/Accounting Classification memorandum, OUSD(C), 14 September 2012, as enumerated in DLMS Approved Change 1043"
+      "authority": "DoD Standard Line of Accounting/Accounting Classification memorandum, OUSD(C), 14 September 2012"
     },
     {
       "sort_order": 220,
@@ -1523,7 +1573,7 @@
       "definition": "Cost object supporting cost accounting standards, defined by the Component.",
       "is_sloa": true,
       "candidate_fields": [],
-      "authority": "DoD Standard Line of Accounting/Accounting Classification memorandum, OUSD(C), 14 September 2012, as enumerated in DLMS Approved Change 1043"
+      "authority": "DoD Standard Line of Accounting/Accounting Classification memorandum, OUSD(C), 14 September 2012"
     },
     {
       "sort_order": 230,
@@ -1532,7 +1582,7 @@
       "definition": "Cost object supporting cost accounting standards, defined by the Component.",
       "is_sloa": true,
       "candidate_fields": [],
-      "authority": "DoD Standard Line of Accounting/Accounting Classification memorandum, OUSD(C), 14 September 2012, as enumerated in DLMS Approved Change 1043"
+      "authority": "DoD Standard Line of Accounting/Accounting Classification memorandum, OUSD(C), 14 September 2012"
     },
     {
       "sort_order": 240,
@@ -1541,7 +1591,7 @@
       "definition": "Cost object supporting cost accounting standards, defined by the Component.",
       "is_sloa": true,
       "candidate_fields": [],
-      "authority": "DoD Standard Line of Accounting/Accounting Classification memorandum, OUSD(C), 14 September 2012, as enumerated in DLMS Approved Change 1043"
+      "authority": "DoD Standard Line of Accounting/Accounting Classification memorandum, OUSD(C), 14 September 2012"
     },
     {
       "sort_order": 250,
@@ -1550,7 +1600,7 @@
       "definition": "Cost object supporting cost accounting standards, defined by the Component.",
       "is_sloa": true,
       "candidate_fields": [],
-      "authority": "DoD Standard Line of Accounting/Accounting Classification memorandum, OUSD(C), 14 September 2012, as enumerated in DLMS Approved Change 1043"
+      "authority": "DoD Standard Line of Accounting/Accounting Classification memorandum, OUSD(C), 14 September 2012"
     },
     {
       "sort_order": 260,
@@ -1559,7 +1609,7 @@
       "definition": "Cost object supporting cost accounting standards, defined by the Component.",
       "is_sloa": true,
       "candidate_fields": [],
-      "authority": "DoD Standard Line of Accounting/Accounting Classification memorandum, OUSD(C), 14 September 2012, as enumerated in DLMS Approved Change 1043"
+      "authority": "DoD Standard Line of Accounting/Accounting Classification memorandum, OUSD(C), 14 September 2012"
     }
   ],
   "jbook_lexicon": [

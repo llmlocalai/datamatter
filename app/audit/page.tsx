@@ -14,7 +14,7 @@ export const metadata: Metadata = {
 // Data changes only when scripts/refresh.sh loads, and that run redeploys the
 // site through the deploy hook. A 15-minute window kept the Neon compute awake
 // for much of the day; on 2026-10-13 the Neon plan quota was found exhausted.
-export const revalidate = 21600;
+export const revalidate = 604800; // weekly: see "How often a page is rebuilt" in CLAUDE.md
 
 export default async function AuditPage() {
   const [posture, prov, inventory, rec, mwCategories] = await Promise.all([
@@ -63,7 +63,7 @@ export default async function AuditPage() {
 
       <div className="mt-6">
         <ProvenanceBar p={prov}
-          extra="Read via a curated summary of the Agency Financial Report — a secondary read of a primary document. Each figure below records which it is, and the primary document is the citation." />
+          extra="Each figure was typed from the report it cites and is checked against that report." />
       </div>
 
       <Section title="FY2025 position">
@@ -118,7 +118,7 @@ export default async function AuditPage() {
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-4">
           <StatTile label="NFRs issued, FY2025" value={fmtValue(nfrIssued)}
             sub="Notices of Findings and Recommendations" />
-          <StatTile label="NFRs open at year-end" value={fmtValue(nfrOpen)} tone="warning" />
+          <StatTile label="NFRs open at the end of FY2024" value={fmtValue(nfrOpen)} tone="warning" />
           <StatTile label="NFRs closed in FY2025" value={fmtValue(nfrClosed)} tone="warning"
             sub={nfrOpen && nfrClosed ? `${fmtPct((Number(nfrClosed.metricValue ?? 0) / Number(nfrOpen.metricValue ?? 1)) * 100)} of the open total` : undefined} />
         </div>
@@ -147,7 +147,7 @@ export default async function AuditPage() {
         <DataTable
           head={['Metric', 'FY', 'Value', 'Citation']}
           rows={posture.map((p) => [p.metricLabel, String(p.fiscalYear), fmtValue(p), p.citation])}
-          caption="Where a row is a secondary read, the note recorded with it says so; the citation always names the primary document."
+          caption="The citation names the report each figure was read from."
         />
         <div className="mt-6 space-y-2">
           {posture.filter((p) => p.note).map((p) => (

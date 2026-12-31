@@ -119,13 +119,6 @@ export async function getSbrCase(caseKey: string) {
   return rows[0] ?? null;
 }
 
-export async function getSbrCaseKeys(limit = 400) {
-  return query<{ caseKey: string }>(
-    `SELECT c.case_key AS "caseKey" FROM dm_sbr_case c
-       JOIN dm_load l ON l.id = c.load_id AND l.is_current
-      ORDER BY c.risk_score DESC LIMIT $1`, [limit]);
-}
-
 export async function getSbrCaseFactors(caseKey: string) {
   return query<{ factor: string; points: number; maxPoints: number; detail: string }>(
     `SELECT factor, points, max_points AS "maxPoints", detail

@@ -22,7 +22,7 @@ export const metadata: Metadata = {
 // Data changes only when scripts/refresh.sh loads, and that run redeploys the
 // site through the deploy hook. A 15-minute window kept the Neon compute awake
 // for much of the day; on 2026-10-13 the Neon plan quota was found exhausted.
-export const revalidate = 21600;
+export const revalidate = 86400; // daily: see "How often a page is rebuilt" in CLAUDE.md
 
 export default async function ChainPage() {
   if (!(await chainReady())) return <Shell><NotLoaded /></Shell>;
@@ -78,6 +78,7 @@ export default async function ChainPage() {
     .sort((a, b) => (b.observedGap as number) - (a.observedGap as number));
   const beyond = enHeads.filter((h) => h.verdict === 'beyond_model');
   const modelLikely = enHeads[0]?.modelLikely ?? null;
+  const omb = lag.find((x) => x.mode === 'enacted' && x.stepKey === 'omb');
 
   const totalObl = units.filter((u) => u.fiscalYear === live && u.level === 'department')
     .reduce((n, u) => n + u.obligations, 0);
@@ -106,7 +107,7 @@ export default async function ChainPage() {
         <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
           <Basis kind="Measured · complete" tone="good"
             what="File A and File B"
-            detail="Budget authority, resources, obligations, outlays, by object class. Every dollar — and one submission a fiscal year, so no within-year timing exists in them at all." />
+            detail="Budget authority, resources, obligations, outlays, by object class. Every dollar. This page reads one submission a fiscal year, so it takes no within-year timing from them." />
           <Basis kind="Measured · dated" tone="good"
             what="The appropriation calendar"
             detail="Enactment, continuing-resolution and lapse dates, each cited to its public law. Day-level." />
@@ -115,7 +116,7 @@ export default async function ChainPage() {
             detail={`Contract action dates against named accounts. An UPPER BOUND: ${fmtPct(100 * sampleObl / Math.max(1, totalObl), 1)} of FY${live} own-year obligations are visible this way, and the attribution is award-level.`} />
           <Basis kind="Assumed" tone="critical"
             what="The interior of the chain"
-            detail="Apportionment, allocation, allotment and sub-allotment appear in no file available here. Only the endpoints are observed; the interior divides a measured residual." />
+            detail="Allocation, allotment and sub-allotment appear in no file available here. OMB publishes its approval dates, so the apportionment step is read from them. The steps after it are estimates." />
         </div>
         <Caveat>
           Nothing assumed is ever added to anything measured. <strong className="text-navy-100">CHN-03</strong>{' '}
@@ -275,8 +276,8 @@ export default async function ChainPage() {
         id="after-act"
         title="4 · After the act: how long until the money that had to wait actually moved"
         note="The new-start chain. Obligation that could only follow the full-year act, measured
-              from the day it was signed, against the process model built from statute, regulation
-              and the steps nobody publishes a clock for.">
+              from the day it was signed, against the process model built from OMB's approval dates,
+              regulation and the steps nobody publishes a clock for.">
         <DataTable
           align={[1]}
           head={['FY', 'Component', 'Act signed', 'First tenth placed', 'Days after the act',
@@ -462,8 +463,8 @@ export default async function ChainPage() {
             verdict="The best available reading. Level is acquisition; variance is appropriation. They need different remedies and are currently managed as one problem." />
           <Cause n={3} title="The distribution chain itself is slow"
             support="The classic explanation, and the one the Department's own workforce reports."
-            against="Nothing here can test it. Apportionment, allocation, allotment and sub-allotment are published in no file available to this site, so the interior of every chain on this page is an assumption sitting inside a measured residual."
-            verdict="Untestable with public data. That is a finding about instrumentation, not a verdict on the chain." />
+            against={`Only the first step can be tested. OMB's published approvals put the median account ${omb?.likelyDays ?? '\u2014'} days after the act, against the 30 the statute allows. Allocation, allotment and sub-allotment are published in no file available to this site, so the steps after OMB's signature are assumptions.`}
+            verdict="Untestable past OMB's signature with public data. That is a finding about instrumentation, not a verdict on the chain." />
           <Cause n={4} title="The ramp is an artefact of which contracts name their account"
             support={`Only ${fmtPct(100 * sampleObl / Math.max(1, totalObl), 1)} of FY${live} own-year obligations are visible in the dated ramp, and the account is attributed at award level rather than action level.`}
             against="The pattern is stable across six years and reverses cleanly between operating and investment accounts. A coverage artefact would not produce a sign change that tracks the economics."
@@ -484,9 +485,9 @@ export default async function ChainPage() {
             measure="The slope on those three pairs. Re-run it each year; a mitigation that works pulls them toward the zero the rest of the Department already sits at." />
           <Coa n={2} title="Instrument the distribution chain so the argument can be settled"
             tone="critical"
-            doThis="Capture and publish four dates per funds-distribution action — apportionment, allocation, allotment, sub-allotment — from the systems that already create them, into the same reporting stream that carries obligations."
-            because={`Six of the nine steps in section 1 have no published clock at all. Statute gives OMB 30 days to apportion and the regulation gives the component 30 more to allot \u2014 ${enHeads[0]?.regCeilingDays ?? 60} days end to end \u2014 and nothing records whether either was met, for any component, in any year. The Department cannot currently demonstrate whether the wait between authority and execution is distribution or acquisition, which means it cannot tell whether any remediation worked.`}
-            measure={`The model in section 1 spans ${enHeads[0]?.modelMin}\u2013${enHeads[0]?.modelMax} days for the enacted chain because six of its steps are estimates. Four recorded dates per distribution action would collapse that range to a measurement, and the estimate rows would disappear from this page.`} />
+            doThis="Capture and publish three dates per funds-distribution action, allocation, allotment and sub-allotment, from the systems that already create them, into the same reporting stream that carries obligations. OMB already publishes the fourth, the apportionment date."
+            because={`Four of the steps in section 1 have no published clock at all. Statute gives OMB 30 days to apportion and the regulation gives the component 30 more to allot, ${enHeads[0]?.regCeilingDays ?? 60} days end to end. OMB's approvals show when the first was met. Nothing records whether the second was, for any component, in any year. The Department cannot currently demonstrate whether the wait between authority and execution is distribution or acquisition, which means it cannot tell whether any remediation worked.`}
+            measure={`The model in section 1 spans ${enHeads[0]?.modelMin}\u2013${enHeads[0]?.modelMax} days for the enacted chain, and four of its steps are estimates. Three recorded dates per distribution action would replace most of that range with a measurement.`} />
           <Coa n={3} title="Separate the acquisition-lead-time problem from the appropriation problem"
             tone="warning"
             doThis="For construction and family housing, move design and solicitation ahead of appropriation where authority permits, so the award is ready when the money is. Track design-complete-to-award separately from authority-to-award."
@@ -518,11 +519,11 @@ export default async function ChainPage() {
         note="So that the next person does not rediscover it.">
         <ul className="space-y-3 text-sm text-navy-300 leading-relaxed max-w-3xl list-disc pl-5">
           <li>
-            <strong className="text-navy-100">There is no monthly File A or File B.</strong> The
-            warehouse holds one submission per fiscal year and the files themselves carry one
-            period: the &ldquo;P01-P12&rdquo; in a download&rsquo;s filename is the request range,
-            not its content. A true monthly obligation curve at full coverage would need each
-            period requested separately, which is a fetch rather than a code change.
+            <strong className="text-navy-100">It does not use File A and File B by month yet.</strong> The
+            knowledge base now collects every month, and{' '}
+            <Link href="/execution#by-month" className="text-accent-400 hover:underline">the months held</Link>{' '}
+            are on the execution page. Once whole years are in, they can replace the contract-based
+            ramp here with a curve that covers every account.
           </li>
           <li>
             <strong className="text-navy-100">File C is quarterly here, not monthly.</strong> It

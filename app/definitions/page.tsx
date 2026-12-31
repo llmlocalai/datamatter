@@ -12,7 +12,7 @@ export const metadata: Metadata = {
 // Data changes only when scripts/refresh.sh loads, and that run redeploys the
 // site through the deploy hook. A 15-minute window kept the Neon compute awake
 // for much of the day; on 2026-10-13 the Neon plan quota was found exhausted.
-export const revalidate = 21600;
+export const revalidate = 604800; // weekly: see "How often a page is rebuilt" in CLAUDE.md
 
 export default async function DefinitionsPage() {
   const [defs, prov] = await Promise.all([getDefinitions(), getProvenance('knowledge_bank')]);

@@ -22,7 +22,7 @@ export const metadata: Metadata = {
 // Data changes only when scripts/refresh.sh loads, and that run redeploys the
 // site through the deploy hook. A 15-minute window kept the Neon compute awake
 // for much of the day; on 2026-10-13 the Neon plan quota was found exhausted.
-export const revalidate = 21600;
+export const revalidate = 86400; // daily: see "How often a page is rebuilt" in CLAUDE.md
 
 const MONTHS = ['Oct', 'Nov', 'Dec', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep'];
 
@@ -106,7 +106,7 @@ export default async function TimelinePage() {
             kind="Observed · annual"
             what="File A at account grain, by programme year and appropriation"
             can="The whole population. Every account, every colour of money, the year's own money separable from carried-in balances."
-            cannot="One submission a fiscal year. There is no within-year series in it at all, and none can be built." />
+            cannot="Read here at one submission a fiscal year, so it carries no timing within the year." />
           <Layer
             kind="Modelled"
             what="The annual totals spread across the months using the dated layer's shape"
@@ -562,10 +562,10 @@ export default async function TimelinePage() {
                 would buy as much.
               </li>
               <li>
-                <strong className="text-navy-100">File B at more than one submission a year.</strong>{' '}
-                The warehouse holds one period per fiscal year. The monthly files exist; fetching
-                P01 through P12 would replace this page&rsquo;s entire modelled layer with a
-                measurement and would do it for all obligations, not a third of them.
+                <strong className="text-navy-100">File B for every month.</strong>{' '}
+                The knowledge base began collecting it on 30 December 2026. Once whole years are in,
+                it can replace this page&rsquo;s entire modelled layer with a measurement, for all
+                obligations and not a third of them.
               </li>
               <li>
                 <strong className="text-navy-100">An obligating-document reference on

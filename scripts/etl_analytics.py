@@ -32,7 +32,7 @@ and reported separately. Summing all five and calling it "DoD" overstates FY2025
 obligations by $108.7B.
 """
 from __future__ import annotations
-import argparse, collections, datetime as dt, json, os, re, sys
+import argparse, collections, csv, datetime as dt, hashlib, json, os, re, shutil, sqlite3, sys
 
 ETL_VERSION = "2.0.0"
 
@@ -353,6 +353,70 @@ def _fileb_value(c, idx, col, is_replicated):
     if not is_replicated: return sum(vals)
     return collections.Counter(vals).most_common(1)[0][0]
 
+# ------------------------------------------------- Files A and B by month ----
+# The account warehouse keeps the newest month of each year. The knowledge base
+# also keeps every month it holds, in account_periods (spending/
+# build_account_periods.py there). The files are cumulative, so each row here is a
+# POSITION at a month's end, never that month's own activity, and two months of
+# one year are never added together.
+#
+# Obligations are carried as File A states them (direct plus reimbursable) and as
+# File B splits them. Agency 'DOW' and appropriation 'ALL' are the totals, taken
+# in their own pass so MON-01 can check the parts against them.
+MONTH_MEASURES = [("resources", "total_budgetary_resources"), ("obligations", "obligations_incurred"),
+                  ("outlays", "gross_outlay_amount"), ("unobligated", "unobligated_balance")]
+
+def _month_end(fy, period):
+    """Last day of a fiscal month: period 1 is October of fy - 1."""
+    y, m = (fy - 1, period + 9) if period <= 3 else (fy, period - 3)
+    return (dt.date(y + m // 12, m % 12 + 1, 1) - dt.timedelta(1)).isoformat()
+
+def step_months(out):
+    import pyarrow.dataset as ds
+    base = os.path.join(WAREHOUSE, "account_periods")
+    agg, seen = collections.defaultdict(lambda: collections.defaultdict(float)), {}
+    def months(table, cols):
+        for d, _, files in sorted(os.walk(os.path.join(base, table))):
+            m = re.search(r"fiscal_year=(\d{4})/period=(\d+)$", d)
+            if not m or "data_0.parquet" not in files: continue
+            t = ds.dataset(os.path.join(d, "data_0.parquet"), format="parquet").to_table(columns=cols)
+            yield int(m[1]), int(m[2]), {k: t[k].to_pylist() for k in cols}
+    def add(fy, period, code, name, field, v):
+        agg[(fy, period, "DOW", "ALL")][field] += v
+        agg[(fy, period, code, _approp_cat(name))][field] += v
+
+    for fy, period, c in months("file_a", ["agency_identifier_code", "federal_account_name", "submission_period"]
+                                + [src for _, src in MONTH_MEASURES]):
+        for i, code in enumerate(c["agency_identifier_code"]):
+            if code not in DOW_CODES: continue
+            seen[(fy, period)] = c["submission_period"][i]
+            for field, src in MONTH_MEASURES:
+                add(fy, period, code, c["federal_account_name"][i], field, c[src][i] or 0.0)
+    for fy, period, c in months("file_b", FILE_B_COLS + ["federal_account_name"]):
+        if (fy, period) not in seen: continue          # File A gives the month its row
+        rows = [i for i, code in enumerate(c["agency_identifier_code"]) if code in DOW_CODES]
+        groups, replicated = _fileb_grain(c, rows)
+        for k, idx in groups.items():
+            v, side = _fileb_value(c, idx, "obligations_incurred", k in replicated), _funding_side(k[2])
+            i = idx[0]
+            for field in ["obligations_b"] + ([f"obligations_{side}"] if side else []):
+                add(fy, period, c["agency_identifier_code"][i], c["federal_account_name"][i], field, v)
+    if not seen:
+        print("  no account_periods in the warehouse, skipping"); return
+    has_b = {k[:2] for k, v in agg.items() if "obligations_b" in v}
+    rows = [{"fiscal_year": fy, "fiscal_month": p, "month_end": _month_end(fy, p),
+             "submission_period": seen[(fy, p)], "agency_code": ag, "appropriation": cat,
+             **{f: round(v.get(f, 0.0), 2) for f, _ in MONTH_MEASURES},
+             # null, not zero, where only File A is held for the month
+             **{f: round(v.get(f, 0.0), 2) if (fy, p) in has_b else None
+                for f in ("obligations_b", "obligations_direct", "obligations_reimbursable")}}
+            for (fy, p, ag, cat), v in sorted(agg.items())]
+    held = collections.defaultdict(list)
+    for fy, p in sorted(seen): held[fy].append(f"P{p:02d}")
+    for fy, ps in held.items(): print(f"  FY{fy}: {' '.join(ps)}")
+    write(out, "months.json", payload("account_months", warehouse_vintage(base),
+          {"dm_account_month": rows}, source_path="account_periods/file_a, account_periods/file_b"))
+
 def step_obligations(out):
     import pyarrow.dataset as ds
     base = os.path.join(WAREHOUSE, "accounts/file_b")
@@ -424,31 +488,8 @@ def step_obligations(out):
           source_path="accounts/file_b"))
 
 # -------------------------------------------------------------- contracts ---
-# FPDS reports extent competed and pricing type as single-letter codes. Publishing
-# the raw code is not a label, and a page that filters on the spelled-out text
-# silently matches nothing — so the code book lives here, in the transform.
-EXTENT_COMPETED = {
-  "A": "Full and open competition",
-  "B": "Not available for competition",
-  "C": "Not competed",
-  "D": "Full and open after exclusion of sources",
-  "E": "Follow-on to competed action",
-  "F": "Competed under simplified acquisition procedures",
-  "G": "Not competed under simplified acquisition procedures",
-  "CDO": "Competitive delivery order",
-  "NDO": "Non-competitive delivery order",
-}
-CONTRACT_PRICING = {
-  "A": "Fixed price redetermination", "B": "Fixed price level of effort",
-  "J": "Firm fixed price", "K": "Fixed price with economic price adjustment",
-  "L": "Fixed price incentive", "M": "Fixed price award fee",
-  "R": "Cost plus award fee", "S": "Cost no fee", "T": "Cost sharing",
-  "U": "Cost plus fixed fee", "V": "Cost plus incentive fee",
-  "Y": "Time and materials", "Z": "Labor hours",
-  "1": "Order dependent", "2": "Combination", "3": "Other",
-}
-CODE_BOOKS = {"extent_competed": EXTENT_COMPETED, "pricing": CONTRACT_PRICING}
-
+# extent_competed and type_of_contract_pricing arrive as names in every year of the
+# warehouse (checked 2026-12-30, no single-letter code in any), so no code book is kept.
 AWARD_DIMS = [("set_aside","type_of_set_aside"), ("extent_competed","extent_competed"),
               ("pricing","type_of_contract_pricing"), ("naics","naics_code"),
               ("psc","product_or_service_code"), ("recipient","recipient_name"),
@@ -497,10 +538,7 @@ def step_awards(out, only_fy=None):
             for rank, r in enumerate(recs[:25], 1):
                 k = r[col]
                 if k in (None, ""): k = "(not reported)"
-                book = CODE_BOOKS.get(dim, {})
-                label = book.get(str(k)) or str(r.get(lab) or k)
-                if dim in CODE_BOOKS and str(k) in book:
-                    label = f"{k} · {label}"
+                label = str(r.get(lab) or k)
                 dim_rows.append({"fiscal_year": fy, "dimension": dim, "dim_key": str(k),
                     "dim_label": label, "rank_in_dim": rank,
                     "obligation": round(r["federal_action_obligation_sum"] or 0.0, 2),
@@ -2062,9 +2100,7 @@ def step_program(out, only_fy=None):
                     if a[2] is None and labs: a[2] = labs[i]
                 recs = sorted(agg.items(), key=lambda kv: -kv[1][0])[:15]
                 for rank, (k, (amt, n, lb)) in enumerate(recs, 1):
-                    book = CODE_BOOKS.get(dim, {})
-                    label = book.get(k) or str(lb or k)
-                    if dim in CODE_BOOKS and k in book: label = f"{k} · {label}"
+                    label = str(lb or k)
                     dim_rows.append({"program_code": code, "fiscal_year": fy, "dimension": dim,
                         "dim_key": k, "dim_label": label, "rank_in_dim": rank,
                         "obligation": round(amt, 2), "action_count": n})
@@ -3390,6 +3426,21 @@ PB_EXHIBIT_META = {
 # How many books back to read. The page shows the newest; the one before it is
 # what makes a restatement visible without carrying eight books of O&M detail.
 PB_DISPLAY_YEARS = (2026, 2027)
+TRACKING = os.path.join(KB, "_raw/11-Budget-Justification/_catalog/tracking.csv")
+
+def _pb_documents():
+    """The files on the Comptroller's budget page, from the knowledge base's own
+    download list. It holds each one with its hash; the page links to the original."""
+    if not os.path.exists(TRACKING):
+        print("  no tracking.csv in the knowledge base, document list skipped"); return []
+    with open(TRACKING, encoding="utf-8-sig", newline="") as fh:
+        return [{"pb_year": int(r["fy"]), "doc_id": r["id"], "kind": r["approp"].lower(),
+                 "title": r["title"], "format": r["ext"], "byte_size": int(r["bytes"] or 0),
+                 "sha256": r["sha256"], "source_url": r["source_url"],
+                 "downloaded_on": r["downloaded_at"][:10]}
+                for r in csv.DictReader(fh)
+                if r["status"] == "downloaded"
+                and r["source_page"] in [f"budget{y}.aspx" for y in PB_DISPLAY_YEARS]]
 
 # Header aliases for the display tables. The four exhibits the spine does not
 # read name their line item differently -- O-1 and RF-1 use SAG/BLI over an
@@ -3630,7 +3681,7 @@ def step_pb_display(out):
             print(f"    FY{t['pb_year']} {t['exhibit']} {t['sheet_name']} FY{t['fiscal_year']}:"
                   f" counted+memo {t['counted_k']+t['memo_k']:,.0f}K vs published {t['published_k']:,.0f}K")
     write(out, "pb_display.json", payload("pb_display", vintage,
-          {"dm_pb_line": lines, "dm_pb_tieout": tie},
+          {"dm_pb_line": lines, "dm_pb_tieout": tie, "dm_pb_document": _pb_documents()},
           source_path="11-Budget-Justification/_Archive"))
 
 
@@ -4210,9 +4261,7 @@ def step_timing(out, only_fy=None):
                 if dim == "psc_class":
                     _, lab = psc_group_key(k)
                 else:
-                    book = CODE_BOOKS.get(dim, {})
-                    lab = book.get(k) or (str(r.get(labcol)) if labcol and r.get(labcol) else k)
-                    if dim in CODE_BOOKS and k in book: lab = f"{k} · {lab}"
+                    lab = str(r.get(labcol)) if labcol and r.get(labcol) else k
                 labels[(dim, k)] = lab
                 series[(dim, k)][fy] = {"obl": round(r["federal_action_obligation_sum"] or 0.0, 2),
                                         "act": r["federal_action_obligation_count"],
@@ -4504,10 +4553,8 @@ def step_timing(out, only_fy=None):
                 "psc_description": str(r.get("product_or_service_code_description") or ""),
                 "psc_class": gk, "psc_class_label": glab, "psc_kind": psc_kind(psc),
                 "naics_description": str(r.get("naics_description") or ""),
-                "pricing": CONTRACT_PRICING.get(str(r.get("type_of_contract_pricing") or ""),
-                                                str(r.get("type_of_contract_pricing") or "")),
-                "competition": EXTENT_COMPETED.get(str(r.get("extent_competed") or ""),
-                                                   str(r.get("extent_competed") or "")),
+                "pricing": str(r.get("type_of_contract_pricing") or ""),
+                "competition": str(r.get("extent_competed") or ""),
                 "action_type": str(r.get("action_type") or ""),
                 "obligation": round(r.get("federal_action_obligation") or 0.0, 2),
                 "description": (r.get("transaction_description")
@@ -4588,27 +4635,27 @@ def step_timing(out, only_fy=None):
 # warehouse snapshot was taken on 21 August. The site had no way to say that,
 # and so said nothing: it presented June as though it were current.
 #
-# This step is the only one that touches the network, and it is allowed to fail.
-# The sandbox this ETL is often exercised in cannot reach the API at all, and a
-# missing calendar must never block a load of real measures -- so a failure
-# writes nothing, warns, and leaves the previous calendar in place with its own
-# fetch date attached, which the page then shows rather than pretending.
-SUBMISSION_PERIODS_URL = \
-    "https://api.usaspending.gov/api/v2/references/submission_periods/"
+# The knowledge base's collector fetches the calendar each morning
+# (usaspending_collect.py, section "calendar"). This reads its copy, and the
+# vintage is the day the collector fetched it. A missing copy must never block a
+# load of real measures, so it writes nothing, warns, and leaves the previous
+# calendar in place with its own fetch date.
+SUBMISSION_PERIODS = os.path.join(
+    KB, "04-Reference-Data/USAspending/Reference-Master-Data/submission_periods.json")
 
 
 def step_currency(out):
-    import json as _json
-    import urllib.request
     try:
-        with urllib.request.urlopen(SUBMISSION_PERIODS_URL, timeout=30) as r:
-            feed = _json.loads(r.read())
-    except Exception as e:                                  # noqa: BLE001
-        print(f"  WARNING: could not reach the submission calendar ({type(e).__name__}).")
-        print("           No currency payload written. The previous calendar, if any,")
-        print("           stays with its own fetch date and the page reports on that;")
-        print("           CUR-01 reports how far behind the load is from whatever it has.")
+        with open(SUBMISSION_PERIODS, encoding="utf-8") as fh:
+            feed = json.load(fh)
+        fetched = dt.datetime.fromisoformat(feed["fetched_at"]).date()
+    except (OSError, ValueError, KeyError) as e:
+        print(f"  WARNING: no submission calendar in the knowledge base ({type(e).__name__}).")
+        print("           The previous calendar, if any, stays with its own fetch date.")
         return
+    age = (dt.date.today() - fetched).days
+    if age > 7:
+        print(f"  WARNING: the calendar was fetched {age} days ago. Check the collector's sync.log.")
 
     now = dt.datetime.now(dt.timezone.utc)
     rows = []
@@ -4635,8 +4682,9 @@ def step_currency(out):
               f"P{newest['fiscal_month']:02d}, covering the month ending {newest['period_end']},"
               f" revealed {newest['reveal_date']}")
     print(f"  {len(rows):,} submission periods, {sum(1 for r in rows if r['is_revealed']):,} revealed")
-    write(out, "currency.json", payload("submission_calendar", now.date().isoformat(),
-          {"dm_submission_period": rows}, source_path=SUBMISSION_PERIODS_URL,
+    write(out, "currency.json", payload("submission_calendar", fetched.isoformat(),
+          {"dm_submission_period": rows},
+          source_path="Reference-Master-Data/submission_periods.json, from " + feed["source"],
           # The first records exactly as the API returned them, every field, for
           # the raw-data page. The loader ignores keys outside `rows`.
           raw_sample=feed.get("available_periods", [])[:RAW_ROWS]))
@@ -4922,7 +4970,7 @@ def step_raw(out):
 
     write(out, "raw.json", payload("raw_samples", now_iso()[:10],
           {"dm_raw_source": sources, "dm_raw_row": rows},
-          source_path="warehouse + 11-Budget-Justification/_Archive + api.usaspending.gov"))
+          source_path="warehouse + 11-Budget-Justification/_Archive + submission_periods.json"))
 
 
 # ===========================================================================
@@ -5501,8 +5549,8 @@ def _oc_group(code):
     return ("90", "Other")
 
 # The interior of the distribution chain, in the order it actually runs, with the
-# authority that sets each step's expectation. NONE of it is published in these
-# files. The share column apportions the OBSERVED residual across the steps and
+# authority that sets each step's expectation. Only OMB's approval is published;
+# the steps after it are not. The share column apportions the OBSERVED residual across the steps and
 # is an assumption in every row -- it is printed on the page as one, and it is
 # never added to a measured figure.
 # ===========================================================================
@@ -5511,9 +5559,10 @@ def _oc_group(code):
 # The first version of this split a measured residual by a flat percentage and
 # produced day counts like "1 day for allotment", which is not a description of
 # anything. This is the documented process instead, step by step, with who does
-# it and what governs the clock. Three of the steps have a real legal or
-# regulatory deadline; the rest do not, and are marked as practitioner estimates
-# rather than dressed up as findings.
+# it and what governs the clock. The step that ends with OMB's signature is
+# measured from OMB's published approvals. The allotment step has a regulatory
+# deadline. The rest have none, and are marked as practitioner estimates rather
+# than dressed up as findings.
 #
 # The chain is NOT re-fitted to the observation. The model produces a range from
 # its own inputs, the observation is measured independently, and the page reports
@@ -5524,6 +5573,7 @@ def _oc_group(code):
 #
 # min / likely / max are CALENDAR days for that step alone.
 #   statutory     a day count set by law
+#   published     read from OMB's published approval dates
 #   regulatory    a day count set by the DoD FMR
 #   practitioner  no published deadline governs it; the range is an estimate and
 #                 is labelled as one everywhere it appears
@@ -5535,26 +5585,14 @@ CHAIN_PROCESS = [
    "holds authority at the prior year's annualised rate, so this step has already "
    "happened and the chain below starts from 1 October instead."),
 
-  ("request", "Component submits its apportionment request",
-   "Military Department or Defense Agency \u2192 OUSD(C)", 3, 7, 15,
-   "31 U.S.C. 1513(b)(1); OMB Circular A-11 \u00a7120.23", "statutory",
-   "The component builds and submits its SF 132. Statute allows the agency until 15 "
-   "days after enactment and A-11 asks for 10 calendar days; the component's own "
-   "internal staffing sits inside that window."),
-
-  ("ousdc_review", "OUSD(C) reviews and forwards to OMB",
-   "OUSD(C)/P&FC \u2192 OMB", 2, 5, 12,
-   "DoD FMR Volume 3, Chapter 2", "practitioner",
-   "OUSD(C) consolidates the Department's requests, reconciles them against the "
-   "enacted act and forwards the SF 132 to OMB. No published deadline governs this "
-   "step, and it is one of the two places a Department-side delay would sit."),
-
-  ("omb", "OMB apportions \u2014 SF 132 signed", "OMB", 5, 14, 30,
-   "31 U.S.C. 1513(b)(1)", "statutory",
-   "OMB must notify the agency of its apportionment action within 30 days of "
-   "enactment. It is a manual, document-by-document action. Under a continuing "
-   "resolution OMB apportions automatically by bulletin (A-11 \u00a7123), which is "
-   "why operating accounts obligate from the first day of a CR year."),
+  ("omb", "Request, OUSD(C) review and OMB approval \u2014 SF 132 signed",
+   "Component \u2192 OUSD(C) \u2192 OMB", None, None, None,      # days from _apportion_days()
+   "31 U.S.C. 1513(b); OMB SF 132 approvals", "published",
+   "From the act to the account's first approved SF 132, read from the approval dates "
+   "OMB publishes. The three days are the 10th percentile, the median and the 90th. "
+   "Statute allows 30 days from enactment. OMB's file does not say how those days "
+   "divide between the component, OUSD(C) and OMB. Under a continuing resolution OMB "
+   "apportions automatically by bulletin (A-11 \u00a7123)."),
 
   ("record", "OUSD(C) records the approved apportionment",
    "OUSD(C)/P&FC", 1, 3, 7,
@@ -5603,7 +5641,32 @@ CHAIN_PROCESS = [
 # the mechanism behind the finding on the page -- operating accounts execute from
 # day one of a CR year, and investment accounts still cannot, because the CR bars
 # new starts rather than because the money has not arrived.
-CR_AUTOMATIC_STEPS = {"request", "ousdc_review", "omb", "record"}
+CR_AUTOMATIC_STEPS = {"omb", "record"}
+
+APPORTION = os.path.join(ROOT, "data/reference/apportion.sqlite")
+
+def _apportion_days():
+    """(p10, median, p90, accounts, share within 30 days): days from a full-year act
+    to the first SF 132 OMB approved after it, for each Department account opened
+    that year. The knowledge base builds the table from OMB's published files, which
+    start in FY2022. A year with no full-year act contributes nothing."""
+    with open(os.path.join(REPO, "database/seed_approp_calendar.json")) as fh:
+        acts = {r["fiscal_year"]: r["start_date"] for r in json.load(fh)["rows"]["dm_approp_event"]
+                if r["event_kind"] == "enactment"}
+    con = sqlite3.connect(f"file:{APPORTION}?mode=ro", uri=True)
+    try:
+        first = {}
+        for fy, tas, day in con.execute(
+                "SELECT DISTINCT f.fy, l.tas, substr(f.approved, 1, 10) FROM lines l JOIN files f ON f.id = l.file"
+                " WHERE l.dept IN ('017','021','057','097') AND l.first = CAST(f.fy AS TEXT)"):
+            if fy in acts and day >= acts[fy]:
+                first[(fy, tas)] = min(day, first.get((fy, tas), day))
+    finally:
+        con.close()
+    d = sorted((dt.date.fromisoformat(v) - dt.date.fromisoformat(acts[fy])).days for (fy, _), v in first.items())
+    if not d: raise SystemExit(f"  no approvals read from {APPORTION}")
+    at = lambda p: d[min(len(d) - 1, int(p * len(d)))]
+    return at(.1), at(.5), at(.9), len(d), round(100 * sum(x <= 30 for x in d) / len(d), 1)
 
 # Statute allows OMB 30 days from enactment to apportion; the FMR allows 30 days
 # from that signature to allot. Together they are the citable ceiling on the
@@ -5612,14 +5675,15 @@ CR_AUTOMATIC_STEPS = {"request", "ousdc_review", "omb", "record"}
 REG_CEILING_TO_ALLOTMENT = 60
 
 
-def _process_model(mode):
+def _process_model(mode, omb):
     """(rows, min, likely, max) for the applicable steps.
 
-    `mode` is 'enacted' for the chain that runs after a full-year act, or
+    `omb` is _apportion_days(). `mode` is 'enacted' for the chain that runs after a full-year act, or
     'cr' where a continuing resolution has already apportioned automatically."""
     rows, lo, mid, hi = [], 0, 0, 0
     for key, label, actor, a, b, c, auth, basis, detail in CHAIN_PROCESS:
         skipped = (mode == "cr" and key in CR_AUTOMATIC_STEPS)
+        if key == "omb": a, b, c = omb[:3]
         rows.append({"step_key": key, "step_label": label, "actor": actor,
                      "min_days": 0 if skipped else a,
                      "likely_days": 0 if skipped else b,
@@ -5794,6 +5858,8 @@ def step_chain(out, only_fy=None):
     cal_rows = cal["rows"]["dm_approp_event"]
     cal_by_fy = collections.defaultdict(list)
     for r in cal_rows: cal_by_fy[r["fiscal_year"]].append(r)
+    omb = _apportion_days()
+    print(f"  apportionment: {omb[3]} accounts, median {omb[1]} days after the act, {omb[4]}% within 30")
 
     sbr_p = os.path.join(out, "sbr.json"); exe_p = os.path.join(out, "execution.json")
     if not (os.path.exists(sbr_p) and os.path.exists(exe_p)):
@@ -6176,7 +6242,7 @@ def step_chain(out, only_fy=None):
         # the second says it never executes until February. Both are published,
         # each against the observation that belongs to it.
         def emit(mode, observed, anchor_day, anchor_label):
-            steps, m_lo, m_mid, m_hi = _process_model(mode)
+            steps, m_lo, m_mid, m_hi = _process_model(mode, omb)
             if observed is None:
                 verdict, excess = "not_observed", None
             elif observed < m_lo:
@@ -6573,6 +6639,10 @@ def step_research(out, only_fy=None):
             _ev(ev, "post_act_hi", max(obs), f"{max(obs)}", "days",
                 "Slowest component to the same", "FPDS")
     steps = {r["step_key"]: r for r in lag if r.get("mode") == "enacted"}
+    if steps.get("omb"):
+        v = steps["omb"]["likely_days"]
+        _ev(ev, "chain_apportion_median", v, f"{v}", "days",
+            "Median, full-year act to an account's first approved SF 132", "OMB SF 132 approvals")
     if steps:
         total = len(steps)
         unpub = sum(1 for r in steps.values() if r.get("basis") == "practitioner")
@@ -6660,31 +6730,125 @@ def step_research(out, only_fy=None):
 
 
 # ------------------------------------------------------------------- main ---
-STEPS = {"exhibits": step_exhibits, "pb_display": step_pb_display, "execution": step_execution, "timing": step_timing, "currency": step_currency, "sbr": step_sbr, "timeline": step_timeline,
+STEPS = {"exhibits": step_exhibits, "pb_display": step_pb_display, "execution": step_execution, "timing": step_timing, "currency": step_currency, "sbr": step_sbr, "months": step_months, "timeline": step_timeline,
          "chain": step_chain,
-         # Last of the analytic steps: it reads the others' output.
-         "research": step_research,
          "obligations": step_obligations, "awards": step_awards,
          "filec": step_filec, "assistance": step_assistance, "program": step_program,
+         # Last of the analytic steps: it reads the others' output, filec included.
+         "research": step_research,
          "knowledge": step_knowledge,
          "crosswalk": step_crosswalk, "catalog": step_catalog,
          "jbook": step_jbook,
          # Last, so it can read the currency step's raw API records from staging.
          "raw": step_raw}
 
+# ------------------------------------------------------------- what to skip ---
+# The knowledge base collects and files these sources; this script only shapes
+# them for the site. A step whose sources have not changed since its last extract
+# is therefore kept, not run again. Between 13 October and 30 December 2026 the
+# refresh ran 77 times over three distinct warehouse states and re-read every
+# book and re-wrote every table each time.
+#
+# A step's signature is this script, the fiscal-year range, the name, size and
+# mtime of every file under the trees it reads, the extract it takes from another
+# step, and the seeds it reads. A step that starts reading something new must add
+# it here, or it will be kept when it should have run. KEEP_DAYS bounds what a
+# missing entry, or a tool that failed once, can cost.
+KEEP_DAYS = 30
+REPO  = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BOOKS = os.path.join(KB, "11-Budget-Justification")
+_wh = lambda *subs: [os.path.join(WAREHOUSE, x) for x in subs]
+STEP_READS = {   # step: (trees, staged extracts, database/ seeds)
+  "exhibits":    ([BOOKS + "/_Archive"], [], []),
+  "pb_display":  ([BOOKS + "/_Archive"], [], []),
+  "jbook":       ([BOOKS], [], []),
+  "execution":   (_wh("accounts/file_b"), [], []),
+  "obligations": (_wh("accounts/file_b"), [], []),
+  "sbr":         (_wh("accounts/file_a"), [], []),
+  "months":      (_wh("account_periods"), [], []),
+  "timing":      (_wh("contracts"), [], []),
+  "awards":      (_wh("contracts"), [], []),
+  "assistance":  (_wh("assistance"), [], []),
+  "filec":       (_wh("accounts/file_c_contracts"), ["awards"], []),
+  "program":     (_wh("contracts", "accounts/file_c_contracts"), [], []),
+  "timeline":    (_wh("contracts", "accounts"), ["sbr", "execution"], ["seed_approp_calendar.json"]),
+  "chain":       (_wh("contracts", "accounts"), ["sbr", "execution"],
+                  ["seed_approp_calendar.json", "seed_legislative_gates.json"]),
+  "research":    ([], ["sbr", "timeline", "chain", "filec"], ["seed_research.json", "seed_nfr.json"]),
+  "crosswalk":   ([], ["exhibits", "program"], []),
+  "catalog":     (_wh("contracts", "accounts"), ["exhibits"], []),
+  "knowledge":   ([WIKI, BOOKS] + [os.path.join(KB, d) for d in (
+                    "01-Regulations", "02-DoD-Guidance", "06-Financial-Systems",
+                    "07-Financial-Statements-and-Audit-Reports", "08-CRS-Congressional-Research-Service",
+                    "09-Statute-and-Enactment", "10-Congressional-Direction", "12-Oversight")], [], []),
+  "raw":         ([WAREHOUSE, BOOKS + "/_Archive"], ["currency"], []),
+}   # currency is absent on purpose: what counts as published depends on today
+
+# Knowledge-base tables, hashed by what a step takes from them. They are rebuilt
+# daily, so their file times would re-run the step every day for nothing.
+STEP_TABLES = {"pb_display": _pb_documents, "chain": _apportion_days}
+
+def _extract_id(out, step):
+    """What a staged extract is, without parsing it: its own extracted_at. The
+    calendar is read on every run, so for it the answer is its content."""
+    p = os.path.join(out, step + ".json")
+    try:
+        if step == "currency":
+            c = json.load(open(p)); return json.dumps([c["rows"], c.get("raw_sample")], sort_keys=True)
+        with open(p) as f: return re.search(r'"extracted_at":"([^"]+)"', f.read(400)).group(1)
+    except (OSError, ValueError, KeyError, AttributeError): return None
+
+def _signature(step, out):
+    if step not in STEP_READS: return None
+    trees, extracts, seeds = STEP_READS[step]
+    h = hashlib.sha256(open(os.path.abspath(__file__), "rb").read())
+    h.update(repr((list(FY_RANGE), bool(shutil.which("pdftotext")))).encode())
+    for root in trees:
+        for d, _, files in sorted(os.walk(root)):
+            for f in sorted(files):
+                if f.startswith(".") or "/_tmp" in d: continue
+                try: st = os.stat(os.path.join(d, f))
+                except OSError: continue
+                h.update(f"{d}/{f} {st.st_size} {int(st.st_mtime)}\n".encode())
+    if step in STEP_TABLES: h.update(repr(STEP_TABLES[step]()).encode())
+    for x in extracts: h.update(repr((x, _extract_id(out, x))).encode())
+    for x in seeds:
+        try: h.update(open(os.path.join(REPO, "database", x), "rb").read())
+        except OSError: h.update(b"absent")
+    return h.hexdigest()
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--step", default="all", help="all|" + "|".join(STEPS))
     ap.add_argument("--out", default=os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".staging"))
     ap.add_argument("--fy", type=int, default=None)
+    ap.add_argument("--force", action="store_true", help="run every step, changed or not")
     a = ap.parse_args()
     print(f"datamatter ETL {ETL_VERSION}\n  warehouse: {WAREHOUSE}\n  wiki: {WIKI}\n  out: {a.out}")
     names = list(STEPS) if a.step == "all" else [a.step]
+    # .inputs.json: each step's signature at its last extract.
+    # .unpublished: the extracts the site has not been rebuilt on yet; refresh.sh
+    # clears it once the deploy hook has gone out.
+    os.makedirs(a.out, exist_ok=True)
+    state_p, todo_p = os.path.join(a.out, ".inputs.json"), os.path.join(a.out, ".unpublished")
+    try: state = json.load(open(state_p))
+    except (OSError, ValueError): state = {}
+    kept, today = [], dt.date.today()
     for nm in names:
+        sig = None if a.fy else _signature(nm, a.out)
+        was, on = state.get(nm) or (None, None)
+        if (a.step == "all" and not a.force and sig and was == sig
+                and (today - dt.date.fromisoformat(on)).days < KEEP_DAYS
+                and os.path.exists(os.path.join(a.out, nm + ".json"))):
+            kept.append(nm); print(f"[{nm}] sources unchanged, extract kept"); continue
         print(f"[{nm}]")
-        fn = STEPS[nm]
+        fn, before = STEPS[nm], _extract_id(a.out, nm)
         fn(a.out, a.fy) if nm in ("awards", "assistance", "program", "timing", "timeline", "chain", "research") else fn(a.out)
-    print("done.")
+        if _extract_id(a.out, nm) != before:
+            with open(todo_p, "a") as f: f.write(nm + "\n")
+        state[nm] = (sig, today.isoformat())
+        with open(state_p, "w") as f: json.dump(state, f)
+    print(f"done. {len(names) - len(kept)} step(s) run, {len(kept)} kept.")
 
 if __name__ == "__main__":
     main()

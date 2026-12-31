@@ -29,7 +29,7 @@
  * second and third fiscal year -- not the months of one year.
  */
 import { query } from './db';
-import { columnsOf, missingColumns } from './schema';
+import { columnsOf, missingColumns, orNone } from './schema';
 import { type Side, sideSuffix, sideWhere } from './funding';
 
 export const SCOPE = 'DOW';
@@ -192,7 +192,7 @@ export async function getProgramYearOverview(): Promise<PyOverview> {
       `SELECT control_code AS code, count(*) FILTER (WHERE status = 'fail')::int AS failed,
               max(message) FILTER (WHERE status = 'fail') AS message
          FROM dm_control_result WHERE control_code IN ('POA-01', 'POA-02', 'DR-01', 'DR-02', 'TIE-01')
-        GROUP BY 1 ORDER BY 1`).catch(() => []),
+        GROUP BY 1 ORDER BY 1`).catch(orNone),
   ]);
   const load = (k: string) => {
     const r = loads.find((x) => x.key === k);

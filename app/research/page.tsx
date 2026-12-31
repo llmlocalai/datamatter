@@ -22,7 +22,7 @@ export const metadata: Metadata = {
 // Data changes only when scripts/refresh.sh loads, and that run redeploys the
 // site through the deploy hook. A 15-minute window kept the Neon compute awake
 // for much of the day; on 2026-10-13 the Neon plan quota was found exhausted.
-export const revalidate = 21600;
+export const revalidate = 86400; // daily: see "How often a page is rebuilt" in CLAUDE.md
 
 const AUDIENCE_ORDER: Audience[] = ['department', 'service', 'appropriator'];
 
@@ -80,7 +80,7 @@ export default async function ResearchPage() {
               + 'with the second-longest continuing resolution, at {cr_days_2022} days, closed with '
               + 'the lowest September share of them all at {sep_share_2022}.'} />
             <Prose ev={ev} text={
-              'A second result runs the other way. Modelled from statute, regulation and the steps '
+              'A second result runs the other way. Modelled from OMB approval dates, regulation and the steps '
               + 'nobody publishes a clock for, the chain from a full-year act to a tenth of the '
               + 'post-act obligation being placed has a likely duration of {chain_model_likely} '
               + 'days. Components place that first tenth between {post_act_lo} and {post_act_hi} '
@@ -126,8 +126,8 @@ export default async function ResearchPage() {
         </div>
         <Caveat>
           Three populations, never mixed. <strong className="text-navy-300">Measured, complete</strong>:
-          File A and File B carry every dollar, and one submission per fiscal year, so they contain
-          no within-year timing at all. <strong className="text-navy-300">Measured, censored</strong>:
+          File A and File B carry every dollar. This paper reads one submission per fiscal year, so it
+          takes no within-year timing from them. <strong className="text-navy-300">Measured, censored</strong>:
           contract action dates give a within-year ramp, but only for the small share of dollars
           that name a Treasury account, which makes every timing figure here an upper bound on how
           early money actually moved. <strong className="text-navy-300">Assumed</strong>: the
@@ -285,9 +285,9 @@ export default async function ResearchPage() {
             </p>
             <p>
               <strong className="text-navy-100">The modelled interior.</strong> Where the chain has
-              no published clock, each step carries a minimum, likely and maximum drawn from
-              statute, regulation or practitioner description, is labelled with which of the three
-              it is, and divides a <em>measured</em> residual. Nothing modelled is ever added to
+              no published clock, each step carries a minimum, likely and maximum drawn from OMB&rsquo;s
+              approval dates, regulation or practitioner description, is labelled with which of the
+              three it is, and divides a <em>measured</em> residual. Nothing modelled is ever added to
               anything measured.
             </p>
             <p>

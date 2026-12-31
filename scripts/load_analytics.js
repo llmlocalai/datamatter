@@ -21,6 +21,7 @@ const ROOT = path.dirname(__dirname);
 const args = process.argv.slice(2);
 const argv = (k, d) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : d; };
 const DRY = args.includes('--dry-run');
+const FULL = args.includes('--full');   // rewrite extracts the database already holds
 const STAGING = path.resolve(ROOT, argv('--staging', '.staging'));
 
 function databaseUrl() {
@@ -1399,6 +1400,63 @@ const CONTROLS = {
           + '. Every pace figure and September projection is measured over that window.' };
   }),
 
+  // ---- Files A and B by month -------------------------------------------------
+  // Two checks per year, both against rows the monthly step did not write or sum:
+  // the parts add up to the Department total in every month, and the month the
+  // yearly tables hold says the same here.
+  'MON-01': async (c) => (await c.query(`
+    WITH m AS (SELECT m.* FROM dm_account_month m JOIN dm_load l ON l.id = m.load_id AND l.is_current),
+    parts AS (
+      SELECT fiscal_year, fiscal_month, sum(resources) AS res, sum(obligations) AS obl,
+             sum(outlays) AS outl, sum(obligations_direct) AS dir
+        FROM m WHERE agency_code <> 'DOW' GROUP BY 1, 2),
+    gap AS (
+      SELECT t.fiscal_year, t.submission_period, t.resources, t.obligations, t.obligations_direct,
+             greatest(abs(t.resources - p.res), abs(t.obligations - p.obl), abs(t.outlays - p.outl),
+                      abs(coalesce(t.obligations_direct, 0) - coalesce(p.dir, 0))) AS off
+        FROM m t LEFT JOIN parts p USING (fiscal_year, fiscal_month)
+       WHERE t.agency_code = 'DOW' AND t.appropriation = 'ALL')
+    SELECT g.fiscal_year, count(*)::int AS months,
+           count(*) FILTER (WHERE g.off IS NULL OR g.off > 1)::int AS unfooted,
+           bool_or(g.submission_period = s.submission_period) AS has_year,
+           coalesce(max(greatest(abs(g.resources - s.total_budgetary_resources),
+                                 abs(g.obligations - s.obligations_incurred),
+                                 abs(coalesce(g.obligations_direct, 0) - coalesce(o.obligations_incurred_direct, 0))))
+             FILTER (WHERE g.submission_period = s.submission_period), 0) AS year_gap
+      FROM gap g
+      LEFT JOIN (SELECT s.* FROM dm_sbr_fy s JOIN dm_load l ON l.id = s.load_id AND l.is_current
+                  WHERE s.scope = 'DOW') s ON s.fiscal_year = g.fiscal_year
+      LEFT JOIN (SELECT o.* FROM dm_obligation_stage o JOIN dm_load l ON l.id = o.load_id AND l.is_current
+                  WHERE o.scope = 'DOW') o ON o.fiscal_year = g.fiscal_year
+     GROUP BY g.fiscal_year ORDER BY g.fiscal_year`)).rows.map((r) => {
+    const bad = r.unfooted > 0 || Number(r.year_gap) > 1;
+    return { fiscal_year: r.fiscal_year, observed: Number(r.year_gap), expected: 0, tolerance: 1,
+      variance_pct: null, status: bad ? 'fail' : 'pass',
+      message: bad
+        ? `FY${r.fiscal_year}: ${r.unfooted} of ${r.months} months do not equal the sum of their components, and the month the yearly tables hold differs from them by $${Number(r.year_gap).toLocaleString()}.`
+        : `FY${r.fiscal_year}: ${r.months} month${r.months === 1 ? '' : 's'} held, each equal to the sum of its components`
+          + (r.has_year ? ', and the newest equals the Statement of Budgetary Resources and File B.' : '. The yearly tables hold a different month, so there is nothing to compare it with.') };
+  }),
+
+  // How complete the series is. A finding to publish, never a reason to refuse a load.
+  'MON-02': async (c) => (await c.query(`
+    SELECT p.fiscal_year, count(*)::int AS published, count(m.fiscal_month)::int AS held,
+           string_agg('P' || lpad(p.fiscal_month::text, 2, '0'), ' ' ORDER BY p.fiscal_month)
+             FILTER (WHERE m.fiscal_month IS NULL) AS missing
+      FROM dm_submission_period p JOIN dm_load l ON l.id = p.load_id AND l.is_current
+      LEFT JOIN (SELECT m.fiscal_year, m.fiscal_month
+                   FROM dm_account_month m JOIN dm_load l2 ON l2.id = m.load_id AND l2.is_current
+                  WHERE m.agency_code = 'DOW' AND m.appropriation = 'ALL') m
+        ON m.fiscal_year = p.fiscal_year AND m.fiscal_month = p.fiscal_month
+     WHERE NOT p.is_quarter AND p.is_revealed AND p.fiscal_year >= 2021
+     GROUP BY p.fiscal_year ORDER BY p.fiscal_year`)).rows.map((r) => ({
+    fiscal_year: r.fiscal_year, observed: r.held, expected: r.published, tolerance: 0,
+    variance_pct: 100 * (r.published - r.held) / r.published,
+    status: r.held === r.published ? 'pass' : 'fail',
+    message: r.held === r.published
+      ? `FY${r.fiscal_year}: all ${r.published} published months are held.`
+      : `FY${r.fiscal_year}: ${r.held} of ${r.published} published months are held. Missing ${r.missing}.` })),
+
   // ---- currency ------------------------------------------------------------
   // Not a check on the extract: a check on how old it is. An execution page is
   // for the year being executed, and a load that silently trails the published
@@ -1413,7 +1471,7 @@ const CONTROLS = {
     if (!cal.length || cal[0].newest === null) {
       return [{ status: 'not_applicable',
         message: 'No submission calendar in this load, so how far behind it is cannot be '
-          + 'measured. Run the currency step from a machine with network access.' }];
+          + 'measured. The knowledge base has no copy of it; check the collector.' }];
     }
     const newest = Number(cal[0].newest);
     // Two queries rather than a UNION: ORDER BY and LIMIT inside a UNION branch
@@ -2054,6 +2112,7 @@ const CONTROLS = {
       ['execution.json',  'file_b_detail',         'scripts/etl_analytics.py --step execution'],
       ['timing.json',     'contract_timing',       'scripts/etl_analytics.py --step timing'],
       ['currency.json',   'submission_calendar',   'scripts/etl_analytics.py --step currency'],
+      ['months.json',     'account_months',        'scripts/etl_analytics.py --step months'],
       ['program.json',    'program_execution',     'scripts/etl_analytics.py --step program'],
       ['crosswalk.json',  'budget_execution_crosswalk', 'scripts/etl_analytics.py --step crosswalk'],
       ['knowledge.json',  'knowledge_bank',        'scripts/etl_analytics.py --step knowledge'],
@@ -2180,6 +2239,10 @@ const CONTROLS = {
         'total_column','total_basis','component_count'],
       dm_pb_tieout: ['pb_year','exhibit','sheet_name','fiscal_year','published_k','counted_k',
         'memo_k','difference_k','row_count'],
+      dm_account_month: ['fiscal_year','fiscal_month','month_end','submission_period','agency_code',
+        'appropriation','resources','obligations','outlays','unobligated','obligations_b',
+        'obligations_direct','obligations_reimbursable'],
+      dm_pb_document: ['pb_year','doc_id','kind','title','format','byte_size','sha256','source_url','downloaded_on'],
       dm_exhibit_tieout: ['pb_year','measure','exhibit','published_b','citation'],
       dm_exhibit_program_link: ['exhibit','account','bli','treasury_account','bli_title',
         'program_code','program_name','is_featured','match_method','match_evidence'],
@@ -2321,9 +2384,25 @@ const CONTROLS = {
       const p = path.join(STAGING, file);
       if (!fs.existsSync(p)) { console.log(`· ${file}: absent, skipped`); continue; }
       const pay = JSON.parse(fs.readFileSync(p, 'utf-8'));
-      const loadId = await openLoad(client, key, pay, script);
+      // An extract this database already holds, row for row, is kept rather than
+      // written again. Counted per table, so a table someone emptied is refilled.
+      // --full rewrites it regardless, which is what a corruption test needs.
+      const held = (await client.query(
+        'SELECT id FROM dm_load WHERE dataset_key = $1 AND is_current AND extracted_at = $2',
+        [key, pay.extracted_at])).rows[0];
+      if (held && !FULL) {
+        let same = true;
+        for (const [table, rows] of Object.entries(pay.rows)) {
+          const { rows: [r] } = await client.query(
+            `SELECT count(*)::int AS n FROM ${table} WHERE load_id = $1`, [held.id]);
+          if (r.n !== rows.length) { same = false; break; }
+        }
+        if (same) { console.log(`· ${file.padEnd(26)} unchanged, already loaded`); continue; }
+      }
+      const loadId = held ? held.id : await openLoad(client, key, pay, script);
       for (const [table, rows] of Object.entries(pay.rows)) {
-        await client.query(`DELETE FROM ${table} WHERE load_id <> $1`, [loadId]);
+        await client.query(`DELETE FROM ${table} WHERE load_id <> $1 OR load_id = $2`,
+          [loadId, held ? loadId : null]);
         const n = await bulk(client, table, COLS[table], rows, { load_id: loadId });
         console.log(`· ${table.padEnd(26)} ${String(n).padStart(6)} rows   vintage ${pay.vintage}`);
       }

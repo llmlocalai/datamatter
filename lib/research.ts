@@ -19,7 +19,7 @@
  * should have caught it and a visible brace is how a reader learns it did not.
  */
 import { query } from './db';
-import { missingColumns } from './schema';
+import { missingColumns, notCreated } from './schema';
 
 export type ResearchFinding = {
   findingKey: string; sortOrder: number; title: string; claim: string;
@@ -56,7 +56,7 @@ export async function researchReady(): Promise<boolean> {
       `SELECT count(*)::int AS n FROM dm_research_evidence e
          JOIN dm_load l ON l.id = e.load_id AND l.is_current`);
     return (r[0]?.n ?? 0) > 0;
-  } catch { return false; }
+  } catch (e) { if (notCreated(e)) return false; throw e; }
 }
 
 function jsonArray(s: string | null): string[] {

@@ -19,7 +19,14 @@
 #  Gate: a digest of the warehouse parquet inventory (name + size + mtime).
 #  launchd may fire this many times a day; it does work only when the digest
 #  changed, or the last good run is older than DM_MAX_AGE_DAYS (default 7, so
-#  exhibits, books and the submission calendar still refresh weekly).
+#  exhibits, books and the submission calendar still refresh weekly). It never
+#  starts twice within an hour.
+#
+#  Inside a run, the ETL keeps every step whose sources have not changed and the
+#  loader keeps every extract the database already holds, so a retry after a
+#  failed build repeats the build and not the extract. The build and the deploy
+#  run only when .staging/.unpublished names an extract the site has not been
+#  rebuilt on. --force does all of it regardless.
 #
 #  Usage:
 #     scripts/refresh.sh            run only if the warehouse changed
@@ -44,6 +51,8 @@ LOG_DIR="${DM_LOG_DIR:-$AI/logs}"
 LOG="$LOG_DIR/datamatter-refresh.log"
 ATTENTION="$LOG_DIR/DATAMATTER-REFRESH-ATTENTION.txt"
 LOCK=/tmp/datamatter-refresh.lock
+LAST_TRY=/tmp/datamatter-refresh.last   # outside the watched folder on purpose
+MIN_GAP_MIN=60           # never start twice within an hour
 QUIET_MIN=15             # a parquet younger than this may still be written
 MAX_AGE_DAYS="${DM_MAX_AGE_DAYS:-7}"
 MODE="${1:-auto}"
@@ -104,10 +113,16 @@ if [[ "$MODE" != "--force" && "$FINGERPRINT" == "$PREVIOUS" && $AGE_OK -eq 1 ]];
   exit 0        # the common case: silent
 fi
 
+if [[ "$MODE" != "--force" && -n "$(find "$LAST_TRY" -mmin -$MIN_GAP_MIN 2>/dev/null)" ]]; then
+  say "SKIP ran within the last ${MIN_GAP_MIN}m; the 09:40 run picks this change up"
+  exit 0
+fi
+
 if ! mkdir "$LOCK" 2>/dev/null; then
   say "SKIP another datamatter refresh is running ($LOCK)"; exit 0
 fi
 trap 'rmdir "$LOCK" 2>/dev/null' EXIT INT TERM
+touch "$LAST_TRY"
 
 # ---- tools -------------------------------------------------------------------
 PY=""
@@ -128,12 +143,14 @@ say "  python $PY · node $(node -v)"
 
 step() {           # step <label> <command...>
   local label="$1"; shift
-  local t0=$SECONDS
+  local t0=$SECONDS from=$(( $(wc -l < "$LOG") + 1 ))
   say "-> $label"
   if ! "$@" >> "$LOG" 2>&1; then
     # Name the cause on the terminal, not just the step: a Neon quota refusal
     # and a broken extract both stop here and need very different responses.
-    local why=$(grep -E '^(error|Error|[A-Za-z]*Error):' "$LOG" | tail -1)
+    # Only this step's lines: the log is never trimmed, and searching all of it
+    # reported an old failure's cause for a new one (2026-12-30).
+    local why=$(tail -n +$from "$LOG" | grep -E '(^|: )(error|Error|[A-Za-z]*Error)( TS[0-9]+)?:' | tail -1)
     [[ -n "$why" ]] && say "   cause: $why"
     attention "$label${why:+ — $why}"; exit 1
   fi
@@ -141,12 +158,26 @@ step() {           # step <label> <command...>
 }
 
 step "migrate"         node scripts/apply_schema.js
-step "etl"             nice -n 10 "$PY" scripts/etl_analytics.py --step all
-step "load"            node scripts/load_analytics.js
+"$PY" scripts/check_seeds.py >> "$LOG" 2>&1 \
+  || say "WARN a typed figure does not match its knowledge-base document — see NO MATCH in the log"
+FORCE=(); FULL=()
+[[ "$MODE" == "--force" ]] && { FORCE=(--force); FULL=(--full); }
+step "etl"             nice -n 10 "$PY" scripts/etl_analytics.py --step all $FORCE
+step "load"            node scripts/load_analytics.js $FULL
 step "knowledge-index" "$PY" scripts/etl_knowledge_index.py
 
-# The load is committed and the live site's ISR pages will pick it up within
-# six hours on their own. The redeploy is what makes it prompt: every page is
+UNPUBLISHED="$REPO/.staging/.unpublished"
+if [[ "$MODE" != "--force" && ! -s "$UNPUBLISHED" ]]; then
+  say "no extract changed — no rebuild, no deploy"
+  print -r -- "$FINGERPRINT" > "$STAMP"; touch "$LASTOK"
+  rm -f "$ATTENTION" 2>/dev/null
+  say "done. stamp updated."
+  exit 0
+fi
+say "rebuilding for: $(sort -u "$UNPUBLISHED" 2>/dev/null | tr '\n' ' ')"
+
+# The load is committed and the live site's pages will pick it up on their own
+# within a day, a week for the yearly ones. The redeploy makes it prompt: every page is
 # prerendered against the new load at build time, where no function timeout
 # applies. verify runs the same prerender here first so a page that cannot
 # build against the new data is caught on this machine, not on Vercel.
@@ -157,14 +188,14 @@ fi
 HOOK=$(sed -nE 's/^[[:space:]]*VERCEL_DEPLOY_HOOK[[:space:]]*=[[:space:]]*"?([^"]+)"?[[:space:]]*$/\1/p' .env.local 2>/dev/null | head -1)
 if [[ -n "$HOOK" ]]; then
   if curl -fsS -X POST "$HOOK" -o /dev/null; then say "-> deploy hook triggered (status only; URL not logged)"
-  else say "WARN deploy hook POST failed — ISR will still refresh pages within 6 h"; fi
+  else say "WARN deploy hook POST failed — pages will still refresh within a day, the yearly ones within a week"; fi
 else
-  say "NOTE no VERCEL_DEPLOY_HOOK in .env.local — relying on ISR (6 h) to show the new load"
+  say "NOTE no VERCEL_DEPLOY_HOOK in .env.local — pages show the new load within a day, the yearly ones within a week"
 fi
 
 print -r -- "$FINGERPRINT" > "$STAMP"
 touch "$LASTOK"
-rm -f "$ATTENTION" 2>/dev/null
+rm -f "$ATTENTION" "$UNPUBLISHED" 2>/dev/null
 say "done. stamp updated."
 say "=============================================================="
 exit 0

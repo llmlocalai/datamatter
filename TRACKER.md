@@ -328,11 +328,12 @@ in the tail, not the centre:
 
 ### Shipped alongside
 
-`scripts/fetch_account_periods.py` — requests File A and File B one submission
-period at a time, which is the only way to get the monthly series. Resumable,
-polls the async generator, needs network the sandboxes do not have. Run it on the
-Mac and the censored and assumed layers of this page can be replaced with a
-measured monthly series at 100% coverage.
+File A and File B one submission period at a time, which is the only way to get
+the monthly series. Since 2026-12-30 the knowledge base collects them
+(`usaspending_collect.py --only periods`) and `step_months` reads them; the script
+that was here, `scripts/fetch_account_periods.py`, was never run and is removed.
+Once whole years are held, the censored and assumed layers of this page can be
+replaced with a measured monthly series at 100% coverage.
 
 ### Fixed after the first hand-off: a shadowed module-level constant
 
@@ -367,8 +368,7 @@ and supplies, $2,919.1B personnel, $1,189.3B acquisition of assets).
 `components/execution/ChainExplorer.tsx` · `lib/chain.ts` ·
 `step_chain` in `scripts/etl_analytics.py` · 6 tables in
 `database/schema.analytics.sql` · CHN-01..05 in `scripts/load_analytics.js` ·
-5 controls + 1 dataset in `database/seed_analytics.json` ·
-`scripts/fetch_account_periods.py` · nav and cross-links.
+5 controls + 1 dataset in `database/seed_analytics.json` · nav and cross-links.
 
 ### Open
 - The FPDS scan caches per fiscal year in `.staging/.chain_cache/first-v3-fy<N>-<vintage>.json`.
@@ -1450,7 +1450,7 @@ No baked snapshots. A daily refresh reaches the live site without a redeploy.
 | 2 | `/reconciliation` — award vs File C, vintage drift | award files + File C | ✅ |
 | 3 | `/funds-control` — TAS execution rates | File A | ✅ |
 | 4 | `/contracting` — set-aside, competition, recipients | award files | ✅ |
-| 5 | `/budget` — FY2027 "-1" exhibits | Neon `war_budget_*` | ✅ |
+| 5 | `/budget` — FY2027 "-1" exhibits | `dm_pb_*` from the knowledge base | ✅ |
 | 6 | `/audit` — opinion, material weaknesses | AFR / DODIG (curated) | ✅ |
 | 7 | `/ppbe` — justification inventory | knowledge bank | ✅ |
 | 8 | `/congressional` — direction corpus, hearings | knowledge bank | ✅ |
@@ -1460,7 +1460,7 @@ No baked snapshots. A daily refresh reaches the live site without a redeploy.
 | 12 | `/regulation` — authority-ranked retrieval | BM25 index | ✅ |
 | 13 | `/assistance` — grants, cooperative agreements, direct payments | financial-assistance warehouse | 🆕 code shipped, unverified — needs `npm run refresh` |
 | 14 | `/program` — execution by acquisition program, account traceability | contracts + File C | 🆕 code shipped; ETL, load and controls verified against a local Postgres, **not yet loaded to Neon** |
-| 15 | `/traceability` — the F-35 budget → execution → accounts → audit chain | program tables + File C + audit register + `war_budget_line` | 🆕 code shipped, prerendered against a local Postgres, **not yet loaded to Neon** |
+| 15 | `/traceability` — the F-35 budget → execution → accounts → audit chain | program tables + File C + audit register + `dm_pb_line` | 🆕 code shipped, prerendered against a local Postgres, **not yet loaded to Neon** |
 | 16 | `/program` — the budget-line roster, one line's restatement history, and the chain into execution and contracts | `dm_exhibit_*` (P-1/P-1R/R-1, PB2020–PB2027) + weapons book + File A + contracts | 🆕 code shipped; ETL, load, all controls and every route verified against a local Postgres, **not yet loaded to Neon** |
 | 17 | `/linkage` — every join in the corpus measured, the File C snapshot finding, and the traps that make a naive read wrong | all datasets; `dm_filec_period` + `dm_seam` measures computed in `lib/analytics.ts` | 🆕 code shipped; ETL, load, controls and every route verified against a local Postgres, **not yet loaded to Neon** |
 

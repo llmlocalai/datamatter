@@ -24,6 +24,7 @@
  * fallback down the chain happens before the first token; and offline is a
  * normal state that the page reports rather than an error that breaks it.
  */
+import { revalidatePath } from 'next/cache';
 import { llmChat, llmStatus, type LlmMessage } from './llm';
 import { query } from './db';
 import {
@@ -428,6 +429,7 @@ export async function recordEvent(opts: {
        summary, payload) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
     [opts.caseKey, seq, opts.kind, opts.actionCode ?? null, opts.actor,
      opts.modelLink ?? null, opts.summary, opts.payload ?? null]);
+  revalidatePath(`/sbr/${opts.caseKey}`);
   return seq;
 }
 

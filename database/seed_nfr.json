@@ -140,7 +140,7 @@
     "roster_published": true,
     "citation": "DoD OIG report DODIG-2026-032, independent auditor’s report on the FY2025 financial statements; GAO-26-109115, DOD Financial Management: Questions Associated with New Financial Audit Approach",
     "source_url": "https://media.defense.gov/2025/Dec/19/2003847587/-1/-1/1/DODIG-2026-032.PDF",
-    "note": "DODIG-2026-032 publishes no NFR counts. Issued and closed are GAO’s figures for the FY2025 audit; GAO separately reports 2,972 NFRs open, a cumulative balance that is not comparable with the issued count."
+    "note": "DODIG-2026-032 publishes no NFR counts. Issued and closed are GAO’s figures for the FY2025 audit; GAO separately reports 2,972 NFRs open at the end of FY2024, a cumulative balance that is not comparable with the issued count."
    }
   ],
   "dm_nfr_entity": [
@@ -4778,7 +4778,7 @@
     "mw_key": "oversight_dod",
     "element_no": 7,
     "element_name": "Population / exposure",
-    "element_text": "Not published at this grain. 2,473 NFRs were issued and 1,004 closed in FY2025, against 2,972 open.",
+    "element_text": "Not published at this grain. 2,473 NFRs were issued and 1,004 closed in FY2025, against 2,972 open at the end of FY2024.",
     "basis": "reported",
     "citation": "GAO-26-109115, DOD Financial Management: Questions Associated with New Financial Audit Approach"
    },

@@ -22,6 +22,19 @@
  */
 import { query } from './db';
 
+/**
+ * True when an error says a table or column has not been created yet.
+ *
+ * Only that may become "not loaded". A page that turns any database error into
+ * "not loaded" renders successfully, and the saved copy then says so until the
+ * next rebuild. Every other error has to reach Next, which keeps the last good
+ * page and fails a build.
+ */
+export const notCreated = (e: any) => e?.code === '42P01' || e?.code === '42703';
+
+/** For `.catch()`: no rows when the table is not there yet, the error otherwise. */
+export const orNone = (e: any): never[] => { if (notCreated(e)) return []; throw e; };
+
 const cache = new Map<string, Promise<Set<string>>>();
 
 /** Column names present on `table`, cached for the life of the process. */

@@ -20,7 +20,7 @@ export const metadata: Metadata = {
 // Data changes only when scripts/refresh.sh loads, and that run redeploys the
 // site through the deploy hook. A 15-minute window kept the Neon compute awake
 // for much of the day; on 2026-10-13 the Neon plan quota was found exhausted.
-export const revalidate = 21600;
+export const revalidate = 604800; // weekly: see "How often a page is rebuilt" in CLAUDE.md
 
 export default async function BudgetPage() {
   const books = await getPbBooks();
@@ -153,8 +153,7 @@ export default async function BudgetPage() {
       </Section>
 
       <Section title="Source documents"
-        note={`${docs.length} cataloged FY${pbYear} files. Items held in the database are streamed `
-          + `from it; the rest link to the Comptroller's published copy.`}>
+        note={`${docs.length} files on the FY${pbYear} budget page. Each links to the Comptroller's published copy.`}>
         {docs.length ? <DocumentPanel documents={docs} /> : <Empty />}
       </Section>
     </Shell>

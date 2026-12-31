@@ -8,7 +8,7 @@
  * All SQL is parameterized. Amounts are DOLLARS.
  */
 import { query as rawQuery } from './db';
-import { columnsOf, missingColumns } from './schema';
+import { columnsOf, missingColumns, notCreated } from './schema';
 
 export const SCOPE_DOW = 'DOW';
 
@@ -69,7 +69,7 @@ export async function isLoaded(): Promise<boolean> {
   try {
     const r = await query<{ n: number }>(`SELECT count(*)::int AS n FROM dm_load WHERE is_current`);
     return (r[0]?.n ?? 0) > 0;
-  } catch { return false; }
+  } catch (e) { if (notCreated(e)) return false; throw e; }
 }
 
 // ------------------------------------------------------------- execution ----
@@ -339,25 +339,10 @@ export async function getProgramFilec(programCode: string) {
 
 // --------------------------------------------------- traceability narrative --
 /**
- * The F-35 budget lines, read live from the FY2027 "-1" exhibits in Neon rather
- * than transcribed from the memo. Amounts in the exhibit tables are $ THOUSANDS.
- *
- * Add rows only: weapon system cost, less prior-year advance procurement, plus
- * current-year AP. The Non-Add rows are the AP detail and would double count.
- * R-1 has no Add/Non-Add column, so every matching row counts once.
- *
- * "Joint Strike Missile" is a different program and is excluded deliberately.
+ * The F-35 budget lines in the FY2027 P-1 and R-1, from `dm_pb_line`. $ THOUSANDS.
+ * Memo rows are out, so the advance-procurement subtotal does not count its own
+ * detail twice. "Joint Strike Missile" is a different program and does not match.
  */
-const F35_TITLE = `(
-     upper(coalesce(values->>'Budget Line Item (BLI) Title','')) LIKE '%F-35%'
-  OR upper(coalesce(values->>'Budget Line Item (BLI) Title','')) LIKE 'JSF%'
-  OR upper(coalesce(values->>'Budget Line Item (BLI) Title','')) LIKE '%JOINT STRIKE FIGHTER%'
-  OR upper(coalesce(values->>'Program Element/Budget Line Item (BLI) Title','')) LIKE '%F-35%'
-  OR upper(coalesce(values->>'Program Element/Budget Line Item (BLI) Title','')) LIKE 'JSF%'
-  OR upper(coalesce(values->>'Program Element/Budget Line Item (BLI) Title','')) LIKE '%JOINT STRIKE FIGHTER%'
-)`;
-const NUM = (k: string) => `coalesce(nullif(regexp_replace(coalesce(values->>'${k}',''),'[^0-9.-]','','g'),'')::numeric,0)`;
-
 export interface F35BudgetLine {
   docCode: string; account: string; accountTitle: string; bli: string; title: string;
   fy25: number; fy26disc: number; fy26mand: number; fy27disc: number; fy27mand: number;
@@ -365,53 +350,23 @@ export interface F35BudgetLine {
 }
 
 export async function getF35BudgetLines(): Promise<F35BudgetLine[]> {
+  const sum = (col: string, fy: number, only = '') =>
+    `coalesce(sum(p.${col}) FILTER (WHERE p.fiscal_year = ${fy}${only}), 0)`;
+  const aircraft = ` AND p.exhibit = 'p1' AND p.cost_type = 'A'`;
   return query<F35BudgetLine>(
-    `SELECT doc_code AS "docCode", coalesce(account,'') AS account,
-            coalesce(account_title,'') AS "accountTitle",
-            coalesce(values->>'Budget Line Item', values->>'PE/BLI', '') AS bli,
-            coalesce(nullif(values->>'Budget Line Item (BLI) Title',''),
-                     values->>'Program Element/Budget Line Item (BLI) Title','') AS title,
-            sum(CASE WHEN doc_code='p1' THEN ${NUM('FY 2025 Total Amount')}
-                     ELSE ${NUM('FY 2025 Total')} END) AS fy25,
-            sum(CASE WHEN doc_code='p1' THEN ${NUM('FY 2026 Discretionary Enacted Amount')}
-                     ELSE ${NUM('FY 2026 Discretionary Enacted')} END) AS fy26disc,
-            sum(CASE WHEN doc_code='p1' THEN ${NUM('FY 2026 PL 119-21 Spend Plan Amount')}
-                     ELSE ${NUM('FY 2026 PL 119-21 Spend Plan')} END) AS fy26mand,
-            sum(CASE WHEN doc_code='p1' THEN ${NUM('FY 2027 Discretionary Request Amount')}
-                     ELSE ${NUM('FY 2027 Discretionary Request')} END) AS fy27disc,
-            sum(CASE WHEN doc_code='p1' THEN ${NUM('FY 2027 Mandatory Amount')}
-                     ELSE ${NUM('FY 2027 Mandatory Request')} END) AS fy27mand,
-            sum(CASE WHEN doc_code='p1' AND coalesce(values->>'Cost Type','')='A'
-                     THEN ${NUM('FY 2025 Total Quantity')} ELSE 0 END) AS qty25,
-            sum(CASE WHEN doc_code='p1' AND coalesce(values->>'Cost Type','')='A'
-                     THEN ${NUM('FY 2026 Total Quantity')} ELSE 0 END) AS qty26,
-            sum(CASE WHEN doc_code='p1' AND coalesce(values->>'Cost Type','')='A'
-                     THEN ${NUM('FY 2027 Total Quantity')} ELSE 0 END) AS qty27
-       FROM war_budget_line
-      WHERE fiscal_year = 2027
-        AND doc_code IN ('p1','r1')
-        AND (doc_code = 'r1' OR coalesce(values->>'Add/Non-Add','Add') = 'Add')
-        AND ${F35_TITLE}
+    `SELECT p.exhibit AS "docCode", p.account, p.account_title AS "accountTitle",
+            p.bli, p.bli_title AS title,
+            ${sum('amount_k', 2025)} AS fy25,
+            ${sum('discretionary_k', 2026)} AS fy26disc, ${sum('mandatory_k', 2026)} AS fy26mand,
+            ${sum('discretionary_k', 2027)} AS fy27disc, ${sum('mandatory_k', 2027)} AS fy27mand,
+            ${sum('quantity', 2025, aircraft)} AS qty25,
+            ${sum('quantity', 2026, aircraft)} AS qty26,
+            ${sum('quantity', 2027, aircraft)} AS qty27
+       FROM dm_pb_line p JOIN dm_load l ON l.id = p.load_id AND l.is_current
+      WHERE p.pb_year = 2027 AND p.exhibit IN ('p1','r1') AND NOT p.is_memo
+        AND p.bli_title ~* '(F-35|^JSF|JOINT STRIKE FIGHTER)'
       GROUP BY 1,2,3,4,5
-      HAVING sum(CASE WHEN doc_code='p1' THEN ${NUM('FY 2025 Total Amount')}
-                      ELSE ${NUM('FY 2025 Total')} END) <> 0
-          OR sum(CASE WHEN doc_code='p1' THEN ${NUM('FY 2027 Discretionary Request Amount')}
-                      ELSE ${NUM('FY 2027 Discretionary Request')} END) <> 0
-          OR sum(CASE WHEN doc_code='p1' THEN ${NUM('FY 2027 Mandatory Amount')}
-                      ELSE ${NUM('FY 2027 Mandatory Request')} END) <> 0
-      ORDER BY doc_code, account, bli`);
-}
-
-/**
- * The exhibit tables predate the dm_load provenance system and carry their own
- * ingest stamp instead. The traceability page says so rather than implying the
- * budget figures hang off a dm_load row like every other measure on the site.
- */
-export async function getWarBudgetVintage() {
-  const r = await query<{ ingestedAt: string | null; lineCount: number }>(
-    `SELECT to_char(max(ingested_at),'YYYY-MM-DD') AS "ingestedAt", count(*)::int AS "lineCount"
-       FROM war_budget_line WHERE fiscal_year = 2027 AND doc_code IN ('p1','r1')`);
-  return r[0] ?? { ingestedAt: null, lineCount: 0 };
+      ORDER BY 1,2,4`);
 }
 
 // ---------------------------------------------------------- reconciliation --

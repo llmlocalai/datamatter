@@ -12,7 +12,7 @@ export const metadata: Metadata = {
 // Data changes only when scripts/refresh.sh loads, and that run redeploys the
 // site through the deploy hook. A 15-minute window kept the Neon compute awake
 // for much of the day; on 2026-10-13 the Neon plan quota was found exhausted.
-export const revalidate = 21600;
+export const revalidate = 86400; // daily: see "How often a page is rebuilt" in CLAUDE.md
 
 export default async function SourcesPage() {
   const [datasets, inventory] = await Promise.all([getAllProvenance(), getKbInventory()]);
@@ -92,9 +92,10 @@ export default async function SourcesPage() {
       <Section title="Naming"
         note="Why this site says Department of War in framing and DoD in data fields.">
         <p className="text-sm text-navy-300 leading-relaxed max-w-3xl">
-          The FY2025 Agency Financial Report presents the Department under the{' '}
-          <strong className="text-navy-100">Department of War</strong> designation per Executive Order 14347,
-          and the position this work is aimed at uses that name. The underlying data does not: USASpending,
+          The FY2025 Agency Financial Report calls the Department the Department of Defense because it is a
+          statutory report. It says the <strong className="text-navy-100">Department of War</strong>{' '}
+          designation may be used in other communications under Executive Order 14347, and this site does so.
+          The underlying data does not: USASpending,
           FPDS, and the Treasury account structure all carry <strong className="text-navy-100">DoD</strong>{' '}
           nomenclature and agency code 097. Framing therefore uses Department of War; anything that names an
           actual field, code, or source system keeps the name that source uses. Mixing the two silently would

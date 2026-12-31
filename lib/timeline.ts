@@ -16,7 +16,7 @@
  *
  *   OBSERVED, ANNUAL   File A at account grain by programme year and colour of
  *                      money. The whole population, and NO within-year timing:
- *                      the warehouse holds one submission per fiscal year.
+ *                      this reads one submission per fiscal year.
  *
  *   MODELLED           the annual totals spread across the months using the
  *                      dated layer's shape. Marked modelled on every row and
@@ -39,7 +39,7 @@
  * calendar, sharing no code with the extract that published it.
  */
 import { query } from './db';
-import { missingColumns } from './schema';
+import { missingColumns, notCreated } from './schema';
 
 export type ApropEventKind = 'shutdown' | 'cr' | 'cr_extension' | 'enactment' | 'full_year_cr';
 
@@ -126,7 +126,7 @@ export async function timelineReady(): Promise<boolean> {
       `SELECT count(*)::int AS n FROM dm_timeline_month t
          JOIN dm_load l ON l.id = t.load_id AND l.is_current`);
     return (r[0]?.n ?? 0) > 0;
-  } catch { return false; }
+  } catch (e) { if (notCreated(e)) return false; throw e; }
 }
 
 /**

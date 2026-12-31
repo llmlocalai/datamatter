@@ -7,7 +7,7 @@ import { fmtT, fmtPct, fmtInt } from '@/components/format';
 import {
   getProvenance, getProgramYears, getProgramCoverage, getProgramFilec,
   getProgramAccounts, getProgramAwards, getProgramDim, getReconciliation,
-  getAuditPosture, getAuditMwCategories, getF35BudgetLines, getWarBudgetVintage,
+  getAuditPosture, getAuditMwCategories, getF35BudgetLines,
   getControls,
 } from '@/lib/analytics';
 import { NotLoaded } from '../execution/page';
@@ -20,7 +20,7 @@ export const metadata: Metadata = {
 // Data changes only when scripts/refresh.sh loads, and that run redeploys the
 // site through the deploy hook. A 15-minute window kept the Neon compute awake
 // for much of the day; on 2026-10-13 the Neon plan quota was found exhausted.
-export const revalidate = 21600;
+export const revalidate = 86400; // daily: see "How often a page is rebuilt" in CLAUDE.md
 
 const F35 = '198';
 const K = 1000; // the exhibit tables are $ thousands
@@ -91,11 +91,11 @@ function ChainDiagram({ links }: {
 
 export default async function TraceabilityPage() {
   const [prov, provAwards, provAudit, years, coverage, filec, recon, posture, mw,
-         budget, budgetVintage, controls] = await Promise.all([
+         budget, provBudget, controls] = await Promise.all([
     getProvenance('program_execution'), getProvenance('contract_awards'),
     getProvenance('curated_audit'), getProgramYears(F35), getProgramCoverage(),
     getProgramFilec(F35), getReconciliation(), getAuditPosture(),
-    getAuditMwCategories(2025), getF35BudgetLines(), getWarBudgetVintage(), getControls(),
+    getAuditMwCategories(2025), getF35BudgetLines(), getProvenance('pb_display'), getControls(),
   ]);
   if (!years.length) return <Shell><NotLoaded /></Shell>;
 
@@ -157,7 +157,7 @@ export default async function TraceabilityPage() {
       />
 
       <div className="mt-6 flex flex-wrap gap-x-8 gap-y-2 text-[12px] font-mono text-navy-500">
-        <span><span className="text-navy-400">Budget</span> FY2027 P-1 / R-1 · {budgetVintage.ingestedAt ?? 'not loaded'}</span>
+        <span><span className="text-navy-400">Budget</span> FY2027 P-1 / R-1 · {provBudget?.vintage ?? 'not loaded'}</span>
         <span><span className="text-navy-400">Execution</span> contracts vintage {latest.vintage}</span>
         <span><span className="text-navy-400">Accounts</span> File A · File C {provAwards?.vintage ?? ''}</span>
         <span><span className="text-navy-400">Audit</span> {provAudit?.vintage ?? ''}</span>
@@ -197,7 +197,7 @@ export default async function TraceabilityPage() {
 
       {/* --------------------------------------------------------- 01 budget */}
       <Section title="01 · Budget — what was asked for"
-        note="The F-35 lines in the FY2027 President's Budget exhibits, read live from the loaded exhibit tables. Procurement totals are Add rows only — weapon system cost, less prior-year advance procurement, plus current-year AP — so the Non-Add advance-procurement detail is not double counted.">
+        note="The F-35 lines in the FY2027 President's Budget exhibits, read from the same loaded exhibit lines as the budget page. Procurement is weapon system cost, less prior-year advance procurement, plus current-year advance procurement, with each counted once.">
         {budget.length === 0 ? (
           <p className="text-sm text-navy-300">
             The FY2027 exhibit tables are not loaded, so the budget layer is withheld rather than shown
@@ -266,7 +266,7 @@ export default async function TraceabilityPage() {
             </div>
             <div className="mt-5">
               <VintageChip source="FY2027 budget exhibits (p1 · r1)"
-                vintage={budgetVintage.ingestedAt ?? 'unknown'} />
+                vintage={provBudget?.vintage ?? 'unknown'} />
             </div>
 
             <div className="mt-6 alert-warning rounded-lg px-4 py-3">
@@ -281,12 +281,6 @@ export default async function TraceabilityPage() {
                 against F-35 contracts, and no &ldquo;-1&rdquo; exhibit attributes them to the program.
               </p>
             </div>
-            <Caveat>
-              These figures come from <code className="font-mono text-[12px]">war_budget_line</code>, which
-              predates the <code className="font-mono text-[12px]">dm_load</code> provenance system and
-              carries its own ingest stamp instead of a load row. Stated here rather than left to look like
-              the rest of the site&rsquo;s measures.
-            </Caveat>
           </>
         )}
       </Section>
@@ -580,7 +574,7 @@ export default async function TraceabilityPage() {
             value={num('scope_assets') != null ? fmtPct(num('scope_assets')!, 0) : '—'} />
           <StatTile label="Share of budgetary resources"
             value={num('scope_resources') != null ? fmtPct(num('scope_resources')!, 0) : '—'} />
-          <StatTile label="NFRs open at year-end"
+          <StatTile label="NFRs open at the end of FY2024"
             value={num('nfr_open') != null ? fmtInt(num('nfr_open')!) : '—'}
             sub={num('nfr_issued') != null && num('nfr_closed') != null
               ? `${fmtInt(num('nfr_issued')!)} issued · ${fmtInt(num('nfr_closed')!)} closed` : undefined} />

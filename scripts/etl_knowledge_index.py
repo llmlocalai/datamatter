@@ -174,6 +174,10 @@ def main():
          "docs": out_docs,
      }
     path = os.path.join(OUT_DIR, "knowledge_index.json")
+    # The file is in git and reaches the site by a push. Term order varies from
+    # run to run, so an unconditional write left the tree dirty after every refresh.
+    if os.path.exists(path) and json.load(open(path)) == json.loads(json.dumps(out)):
+        print("unchanged"); return
     with open(path, "w") as f:
         json.dump(out, f, separators=(",", ":"))
     print(f"\nWROTE {path}")

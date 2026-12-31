@@ -5,8 +5,8 @@
 -- and no dm_load is complete until its control tests have recorded a result.
 -- Every measure table therefore carries load_id; every page renders vintage.
 --
--- Money is stored in DOLLARS (numeric(20,2)), never thousands. The FY2027
--- exhibit tables (war_budget_*) remain in $K and are converted in lib/fy27-data.ts.
+-- Money is stored in DOLLARS (numeric(20,2)), never thousands. The dm_pb_* tables
+-- are the exception: they keep the exhibits' own $K, in columns named *_k.
 -- ============================================================================
 
 -- ---------------------------------------------------------------- registry --
@@ -1352,6 +1352,45 @@ CREATE TABLE IF NOT EXISTS dm_pb_tieout (
   difference_k  numeric(20,3),
   row_count     int NOT NULL DEFAULT 0,
   UNIQUE (load_id, pb_year, exhibit, sheet_name, fiscal_year)
+);
+
+-- Files A and B at the end of each month held. Cumulative: a row is the year to
+-- date, and two months of one year are never added. obligations is File A's figure,
+-- direct plus reimbursable. The File B columns are null where only File A is held.
+CREATE TABLE IF NOT EXISTS dm_account_month (
+  id                       bigserial PRIMARY KEY,
+  load_id                  bigint NOT NULL REFERENCES dm_load(id) ON DELETE CASCADE,
+  fiscal_year              int  NOT NULL,
+  fiscal_month             int  NOT NULL,      -- 1 = October
+  month_end                date NOT NULL,
+  submission_period        text NOT NULL,
+  agency_code              text NOT NULL,      -- 'DOW' is the Department
+  appropriation            text NOT NULL,      -- 'ALL' on the Department row
+  resources                numeric(20,2) NOT NULL,
+  obligations              numeric(20,2) NOT NULL,
+  outlays                  numeric(20,2) NOT NULL,
+  unobligated              numeric(20,2) NOT NULL,
+  obligations_b            numeric(20,2),
+  obligations_direct       numeric(20,2),
+  obligations_reimbursable numeric(20,2),
+  UNIQUE (load_id, fiscal_year, fiscal_month, agency_code, appropriation)
+);
+
+-- The files on the Comptroller's budget page, from the knowledge base's download
+-- list. The knowledge base holds the files; the page links to the originals.
+CREATE TABLE IF NOT EXISTS dm_pb_document (
+  id            bigserial PRIMARY KEY,
+  load_id       bigint NOT NULL REFERENCES dm_load(id) ON DELETE CASCADE,
+  pb_year       int  NOT NULL,
+  doc_id        text NOT NULL,           -- the knowledge base's own number
+  kind          text NOT NULL,           -- exh | sum | om | other
+  title         text NOT NULL,
+  format        text NOT NULL,
+  byte_size     bigint NOT NULL,
+  sha256        text NOT NULL,
+  source_url    text NOT NULL,
+  downloaded_on date NOT NULL,
+  UNIQUE (load_id, doc_id)
 );
 
 -- ===========================================================================

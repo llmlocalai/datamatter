@@ -5,10 +5,9 @@
  * them be read as one:
  *
  *   File B  (dm_exec_*)   what kind of money an obligation is and how far
- *                         through the pipeline it has travelled. One submission
- *                         per fiscal year, so there is no within-year series in
- *                         it at all -- FY2026 is a single period-to-date
- *                         snapshot, not a curve.
+ *                         through the pipeline it has travelled. These tables
+ *                         keep one submission per fiscal year, a position and
+ *                         not a curve. dm_account_month has the months.
  *   FPDS    (dm_fpds_*)   when contract money moved, to the day. A THIRD of
  *                         Department obligations -- 33.9% in FY2025 -- never the
  *                         whole of them. getContractCoverage measures it rather
@@ -19,7 +18,7 @@
  * compared with and that is the easiest mistake on this page to make silently.
  */
 import { query } from './db';
-import { missingColumns } from './schema';
+import { missingColumns, orNone } from './schema';
 import { type Side, sideSuffix, sideWhere } from './funding';
 
 export const SCOPE = 'DOW';
@@ -237,10 +236,10 @@ export async function getCurrency(): Promise<Currency> {
               to_char(p.reveal_date,'YYYY-MM-DD') AS reveal_date
          FROM dm_submission_period p JOIN dm_load l ON l.id = p.load_id AND l.is_current
         WHERE NOT p.is_quarter AND p.is_revealed
-        ORDER BY p.fiscal_year DESC, p.fiscal_month DESC LIMIT 1`).catch(() => []),
+        ORDER BY p.fiscal_year DESC, p.fiscal_month DESC LIMIT 1`).catch(orNone),
     query<{ vintage: string }>(
       `SELECT to_char(vintage,'YYYY-MM-DD') AS vintage FROM dm_load
-        WHERE dataset_key = 'submission_calendar' AND is_current LIMIT 1`).catch(() => []),
+        WHERE dataset_key = 'submission_calendar' AND is_current LIMIT 1`).catch(orNone),
   ]);
 
   const h = held[0];
@@ -265,6 +264,32 @@ export async function getCurrency(): Promise<Currency> {
     calendarVintage: cal[0]?.vintage ?? null,
     warehouseVintage: h?.vintage ?? null,
   };
+}
+
+// ------------------------------------------------- Files A and B by month ----
+
+/** The Department's position at the end of one month. Cumulative within its year. */
+export interface AccountMonth {
+  fiscalYear: number; fiscalMonth: number; monthEnd: string;
+  obligations: number; outlays: number; direct: number | null;
+}
+
+/** Every month held, oldest first. Empty on a database without the table or the load. */
+export async function getAccountMonths(): Promise<AccountMonth[]> {
+  const rows = await query<any>(
+    `SELECT m.fiscal_year, m.fiscal_month, to_char(m.month_end, 'YYYY-MM-DD') AS month_end,
+            m.obligations, m.outlays, m.obligations_direct
+       FROM dm_account_month m JOIN dm_load l ON l.id = m.load_id AND l.is_current
+      WHERE m.agency_code = 'DOW' AND m.appropriation = 'ALL'
+      ORDER BY m.fiscal_year, m.fiscal_month`).catch((e: any) => {
+    if (e?.code === '42P01') return [];
+    throw e;
+  });
+  return rows.map((r: any) => ({
+    fiscalYear: r.fiscal_year, fiscalMonth: r.fiscal_month, monthEnd: r.month_end,
+    obligations: Number(r.obligations), outlays: Number(r.outlays),
+    direct: r.obligations_direct === null ? null : Number(r.obligations_direct),
+  }));
 }
 
 // ------------------------------------------------------------------ FPDS ----

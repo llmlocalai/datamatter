@@ -5,6 +5,7 @@ import { ProvenanceBar, Caveat } from '@/components/Provenance';
 import { StatTile, Waterfall, StackedFY, BarList, DataTable, Empty } from '@/components/charts';
 import { fmtT, fmtB, fmtPct, fmtInt } from '@/components/format';
 import { PaceChart } from '@/components/execution/PaceChart';
+import { MonthCurve } from '@/components/execution/MonthCurve';
 import SignalBoard from '@/components/execution/SignalBoard';
 import ActionTable from '@/components/execution/ActionTable';
 import ExecExplorer from '@/components/execution/ExecExplorer';
@@ -18,7 +19,7 @@ import { fiscalYearOf, dayOfFiscalYear, daysToFiscalYearEnd, pickFiscalYear } fr
 import {
   getExecFy, getExecObjectClasses, getExecFundLife, getFpdsYears, getFpdsPace,
   getFpdsTailDays, getEoy, getSignals, getSignalCounts, getExecutors, getFpdsActions,
-  getContractCoverage, getMajorClasses, getCurrency,
+  getContractCoverage, getMajorClasses, getCurrency, getAccountMonths,
 } from '@/lib/execution';
 
 export const metadata: Metadata = {
@@ -31,7 +32,7 @@ export const metadata: Metadata = {
 // Data changes only when scripts/refresh.sh loads, and that run redeploys the
 // site through the deploy hook. A 15-minute window kept the Neon compute awake
 // for much of the day; on 2026-10-13 the Neon plan quota was found exhausted.
-export const revalidate = 21600;
+export const revalidate = 86400; // daily: see "How often a page is rebuilt" in CLAUDE.md
 
 // The kinds, in the order the board offers them. Named here so the page can ask
 // for the most severe of each rather than the most severe overall.
@@ -77,9 +78,10 @@ export default async function ExecutionPage() {
       getExecutors(),
       getFpdsActions(undefined, undefined, 400),
     ]);
-  const [coverage, majorClasses, currency, pyReady, splits] = await Promise.all([
+  const [coverage, majorClasses, currency, pyReady, splits, months] = await Promise.all([
     getContractCoverage(), getMajorClasses(lastClosed?.fiscalYear ?? focus.fiscalYear),
     getCurrency(), programYearReady(), drReady ? getSplitByFy() : Promise.resolve([]),
+    getAccountMonths(),
   ]);
   const split = splits.find((x) => x.fiscalYear === focus.fiscalYear);
   const splitRate = split ? directRate(split.direct, split.resources, split.offsettingCollections) : null;
@@ -340,10 +342,9 @@ export default async function ExecutionPage() {
             ]}
             caption={`These two columns are not like for like and the difference column is arithmetic `
               + `rather than a finding: FY${focus.fiscalYear} is a part-year submission and `
-              + `FY${lastClosed.fiscalYear} is twelve months. The account files hold one submission per `
-              + `fiscal year, so there is no FY${lastClosed.fiscalYear} figure at the same period to `
-              + `compare against. The same-day comparison further up, on contract actions, is the one `
-              + `that is like for like.`}
+              + `FY${lastClosed.fiscalYear} is twelve months. The same-day comparison further up, on `
+              + `contract actions, is like for like. The months below are too, wherever both years hold `
+              + `the month.`}
           />
         )}
         {splits.length ? (
@@ -384,15 +385,12 @@ export default async function ExecutionPage() {
           </div>
         )}
         <Caveat>
-          <strong className="text-navy-200">This is a position, not a curve, and it cannot be made
-          into one.</strong> File A and File B each publish{' '}
-          <strong className="text-navy-200">one submission per fiscal year</strong> in this warehouse —
-          FY{focus.fiscalYear} at {focus.submissionPeriod ?? 'its current period'}, every closed year at
-          P12 — so there is no month-by-month Department-wide series in these sources to draw. The
-          timing section below is built on contract action dates because an action carries a date and
-          an account submission does not; it covers{' '}
+          <strong className="text-navy-200">This is a position, not a curve.</strong> It reads one
+          submission per fiscal year: FY{focus.fiscalYear} at {focus.submissionPeriod ?? 'its current period'},
+          every closed year at P12. The next section shows the same files month by month, for the months
+          held. The timing section further down is dated to the day and covers{' '}
           <strong className="text-navy-200">{cov ? fmtPct(cov.contractPct) : 'about a third'}</strong>{' '}
-          of obligations, and that is stated there rather than left to be inferred.
+          of obligations.
         </Caveat>
         <Caveat>
           Controls <strong className="text-navy-200">SBR-01</strong> and{' '}
@@ -401,6 +399,38 @@ export default async function ExecutionPage() {
           total. Both foot to within 0.001% for every year shown.
         </Caveat>
       </Section>
+
+      {/* ---------------------------------------------------------------- */}
+      {months.length ? (
+        <Section title="Obligations by month, every account" id="by-month"
+          note="Files A and B at each month's end. Every account, not only contracts. Direct obligations, cumulative within the fiscal year.">
+          <MonthCurve months={months} liveYear={focus.fiscalYear} />
+          <div className="mt-8">
+            <DataTable
+              head={['Month end', 'Direct, year to date', 'Direct, in the month', 'With reimbursable', 'Outlays, year to date']}
+              rows={months.filter((m) => m.fiscalYear === focus.fiscalYear).reverse().map((m) => {
+                const before = months.find((p) => p.fiscalYear === m.fiscalYear && p.fiscalMonth === m.fiscalMonth - 1);
+                // October and November are filed together, so that first position is two months' activity.
+                const inMonth = m.direct === null ? null
+                  : m.fiscalMonth === 2 ? m.direct
+                  : before?.direct != null ? m.direct - before.direct : null;
+                return [m.monthEnd, m.direct === null ? '—' : fmtB(m.direct),
+                  inMonth === null ? '—' : fmtB(inMonth) + (m.fiscalMonth === 2 ? ' (two months)' : ''),
+                  fmtB(m.obligations), fmtB(m.outlays)];
+              })}
+              caption={`FY${focus.fiscalYear}. A month's own figure is its position less the month before, so it `
+                + `needs both. A dash means the month before is not held.`} />
+          </div>
+          <Caveat>
+            Months held: {Array.from(new Set(months.map((m) => m.fiscalYear))).map((fy) =>
+              `FY${fy} ${months.filter((m) => m.fiscalYear === fy).map((m) => `P${String(m.fiscalMonth).padStart(2, '0')}`).join(' ')}`).join(' · ')}.
+            The knowledge base is collecting the earlier months, and they appear here as they arrive. A line
+            breaks where a month is missing. Control <strong className="text-navy-200">MON-02</strong> lists what
+            is still missing, and <strong className="text-navy-200">MON-01</strong> checks each month against its
+            components and the newest against the statement above.
+          </Caveat>
+        </Section>
+      ) : null}
 
       {/* ---------------------------------------------------------------- */}
       <Section title="How long the money lasts"
@@ -456,7 +486,7 @@ export default async function ExecutionPage() {
         )}
         <Caveat>
           <strong className="text-navy-200">A position at each submission, not a monthly curve.</strong>{' '}
-          The warehouse holds one File B submission per fiscal year
+          This view reads one File B submission per fiscal year
           {focus.submissionPeriod ? ` (FY${focus.fiscalYear} at ${focus.submissionPeriod})` : ''}, so what moves
           across these charts is a program year&rsquo;s life — the same money in its first, second and third
           fiscal year — not the months of one year. The program year is the beginning of the period of

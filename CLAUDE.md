@@ -33,6 +33,42 @@ these totals against a published figure, so the exhibit step warns loudly rather
 than letting that pass unnoticed. Because the app reads Neon, a refresh reaches the live
 site without a redeploy.
 
+## The knowledge base collects and files; this repo publishes
+
+Checked source by source on 2026-12-30. `AI_DATA/knowledge-bank` and
+`apps/agent-server/spending` own download, filing and the parquet warehouse.
+`apps/knowledgehub-bridge` builds its own tables in `data/reference/*.sqlite`.
+Before writing an extractor here, look there first.
+
+| Already there | Where | What this repo does instead |
+|---|---|---|
+| Files A, B, C, contracts, assistance | `warehouse/` | reads it, never downloads |
+| P-1 and R-1 lines, PB2012 to PB2027 | `gold.sqlite` | parses its own rows for cost type, memo flag, budget activity and the footer tie-out. All 41,622 shared line-years agree to $1K |
+| O-1, M-1, C-1 lines, FY2008 to FY2027 | `loa.sqlite` | same. `loa.sqlite` holds DISCRETIONARY money only, so its FY2027 P-1 request is $257.6B where the sheet totals $413.1B |
+| OMB apportionments with approval dates, FY2022 on | `apportion.sqlite` | reads the days from the act to OMB's signature for `/execution/chain` |
+| The Comptroller's budget page files | `_raw/11-Budget-Justification/_catalog/tracking.csv` | lists them on `/budget`, linked to the originals |
+| Every document a typed figure cites | `kb_file` in `database/seed_*.json` | `scripts/check_seeds.py` finds each figure in it; `refresh.sh` runs it and warns |
+| J-book XML as fields, PB2011 on | `jbook.sqlite` | reads the PDFs for structure and drafting |
+| Collected documents and their status | `catalog.sqlite` | counts folders for `/sources` |
+
+A new download belongs in the collector, not here. Nothing in this repo fetches
+data from the network since 2026-12-30, when the last two sources moved:
+
+- the submission calendar, now `Reference-Master-Data/submission_periods.json`,
+  read by `step_currency`;
+- Files A and B for every month, now `warehouse/account_periods`, read by
+  `step_months`. The collector fills in the earlier months over several mornings.
+
+`war_budget_*` in Neon is the old copy of the FY2027 page. Nothing here reads or
+writes it since 2026-12-30. Drop it once the deployed site runs this code.
+
+**A step runs only when what it reads has changed.** `STEP_READS` in the ETL lists
+each step's sources, and `STEP_TABLES` the knowledge-base tables, which are hashed
+by content because they are rebuilt daily. Add to them when a step starts reading
+something new. The loader
+keeps an extract the database already holds. `--step all --force` and
+`load_analytics.js --full` override both.
+
 ## Scope: the mistake that is easiest to make here
 
 `file_a` carries **five** agency identifier codes, not one:
@@ -158,9 +194,8 @@ the extract against itself and passed a deliberate $1M corruption of an O-1 line
 
 ### Execution detail and execution timing answer different questions
 
-- **File B (`dm_exec_*`) cannot answer "when".** The warehouse holds **one
-  submission per fiscal year** — FY2026 at P09 — so there is no within-year series
-  in it at all. Never draw one.
+- **`dm_exec_*` cannot answer "when".** It reads **one File B submission per
+  fiscal year**. The months are in `dm_account_month`.
 - **Timing comes from contract action dates (`dm_fpds_*`)** and is labelled as
   contract obligations, about a fifth of Department obligations, never the whole.
 - **`fund_life` is derived from the period of availability**, not published as a
@@ -264,13 +299,12 @@ revealed 2026-07-31) while **FY2026 P10** (July) had been revealed on
 **2026-09-01** and was not in it — because the warehouse snapshot was taken on
 **21 August**. Nothing on the site could say so, so it showed June as current.
 
-`step_currency` fetches the USASpending submission calendar into
+`step_currency` reads the knowledge base's copy of the submission calendar into
 `dm_submission_period`; `CUR-01` reports how many periods behind the load is;
 `/execution` opens with a currency banner naming the period held, the warehouse
-snapshot date, and the newer period that exists. **This is the only step that
-touches the network and it is allowed to fail** — the sandboxes cannot reach the
-API, so a failure writes nothing, warns, and leaves the previous calendar with
-its own fetch date rather than pretending.
+snapshot date, and the newer period that exists. The collector fetches the calendar
+each morning. Without a copy the step writes nothing, warns, and leaves the previous
+calendar with its own fetch date.
 
 Note what this is NOT: nothing in the ETL can make the warehouse newer. The fix
 for staleness is rebuilding the warehouse snapshot, which happens outside this
@@ -293,15 +327,21 @@ CUR-01 shipped with `ORDER BY ... LIMIT` inside a `UNION` branch and killed a
 whole load of real measures over its own typo. Rolling back to the savepoint
 makes a broken control one recorded failure instead of a refused load.
 
-### The account chain gives a position; only contracts give a curve
+### Three answers to "when", and what each one covers
 
-`file_a` and `file_b` each hold **exactly one submission per fiscal year** in this
-warehouse — FY2021–25 at P12, FY2026 at P09. **There is no month-by-month
-Department-wide series in these sources and none can be built from them.** Do not
-try; do not imply one exists. The Statement of Budgetary Resources chain answers
-*where the year stands*, never *when the money moved*.
+`accounts/file_a` and `accounts/file_b` hold **one submission per fiscal year**.
+They say where a year stands. `account_periods` holds **every month collected**, and
+`dm_account_month` is read from it: every account, to the month.
 
-Timing therefore comes from contract action dates, and that is a **third** of
+- **A row is a position to date.** Never add two months of one year. A month's own
+  activity is its position less the month before, and only when both are held.
+- October and November are filed together, as P02.
+- `MON-01` (critical) ties the months to their components and to the SBR. `MON-02`
+  lists the published months not held. Never draw a line across a missing month.
+- The chain and timeline pages still use the contract-based ramp and the modelled
+  months. Replace those once whole years are held.
+
+Timing to the day comes from contract action dates, and that is a **third** of
 Department obligations — 33.8%, 34.3%, 34.3%, 32.0%, 33.9% for FY2021–25 — not a
 fifth, and not the whole. `getContractCoverage` measures the share from the two
 totals the site already publishes so the figure cannot drift away from the data;
@@ -544,6 +584,7 @@ had existed since August and was never installed.
 `scripts/refresh.sh` then does nothing unless the warehouse parquet digest
 changed or the last good run is a week old; otherwise migrate → ETL `--step all`
 → load → knowledge index → verify → `VERCEL_DEPLOY_HOOK` from `.env.local`.
+It never starts twice within an hour.
 It skips while either upstream lock exists or a parquet is under 15 minutes old.
 A failed step writes `/Volumes/AI_DATA/logs/DATAMATTER-REFRESH-ATTENTION.txt`
 and leaves the stamp, so the next fire retries. Log:
@@ -554,12 +595,28 @@ and leaves the stamp, so the next fire retries. Log:
 - Warehouse vintages are the newest FILE under the folder (`warehouse_vintage`),
   not the folder's own mtime, which an in-place rebuild does not change.
 - **Neon quota is a failure mode that looks like missing data.** On 2026-10-13
-  every query returned "Your account or project has exceeded the quota". The
-  `*Ready()` guards catch the error and report "not in this database yet", and
-  ISR keeps serving the last good render, so the site looked stale rather than
-  down. Pages now revalidate every 6 hours, not 15 minutes; freshness comes from
-  the deploy hook after each load. Check an API route's error body before
-  believing a "not loaded" banner.
+  every query returned "Your account or project has exceeded the quota", and the
+  `*Ready()` guards reported it as "not in this database yet". Since 2026-12-30
+  they report that only when a table or column is really absent (`notCreated` in
+  `lib/schema.ts`). Any other error is thrown, so Next keeps the last good page and
+  a build fails. Never write `catch { return false; }` around a query: with a daily
+  or weekly rebuild, one lost connection would be saved as "not loaded" until then.
+
+### How often a page is rebuilt
+
+Figures change only when `refresh.sh` loads, and that run redeploys the site, which
+rebuilds every page. The timers are the fallback for a deploy that does not happen,
+and they keep today's date right. Nothing refreshes more than hourly.
+
+| Rebuilt | Pages | Why |
+|---|---|---|
+| Weekly | `/budget` `/ppbe` `/audit` `/nfr` `/nfr/[mw]` `/definitions` `/congressional` | Annual documents and counts of files held |
+| Daily | `/` `/execution` and its two sub-pages, `/linkage` `/reconciliation` `/raw-data` `/traceability` `/controls` `/sources` `/research` `/sbr/[case]` | Monthly USASpending files, and text that counts days |
+| Hourly | `/jbook` | Prints whether the local model answers |
+| Hourly, kept by Vercel's CDN | `/assistance` `/contracting` `/funds-control` `/program`, `/api/exec/*`, `/api/pb/*` | Read a filter from the address, so they cannot be built ahead. Set in `next.config.js` |
+| On request | `/sbr`, `/api/sbr`, `/api/jbook`, `/ask`, `/api/chat` | People write to them, or they are a live conversation |
+
+A person's write calls `revalidatePath`, so `/sbr/[case]` and `/jbook` do not wait.
 
 ### The release order: migrate, refresh, deploy
 
@@ -758,13 +815,15 @@ also analyses `dm_exec_resource` and `dm_exec_account_fy` before any test runs.
 A load that appears to hang on `· schema` is usually an orphaned backend from a
 killed run holding locks, not a slow query.
 
-**`/sbr/[case]` is dynamic but its params are constrained.** Next 14 answers
-**200** for a `notFound()` raised inside a fully dynamic segment — it renders the
-right page and tells a monitor a missing record is fine. `revalidate = 0` was
-tried and defeats the fix. The working shape is `revalidate = 30` plus
-`generateStaticParams` and `dynamicParams = false`, which makes an unknown key a
-routing 404 with the status to match; the console re-reads the record through
-the API after every write so nobody waits on the window.
+**Do not list the cases in `generateStaticParams`.** It made every build render some
+1,520 case pages and 19,000 queries, and from 2026-12-19 most builds died on "out of
+memory" or "Connection terminated unexpectedly" from Neon part way through. The list
+is empty now: a case page is built on its first visit and kept for a day, and a build
+runs about 700 queries.
+
+**Do not add a `loading.tsx` above a page that can answer 404.** A loading boundary
+sends status 200 before the lookup has run, so an unknown case, or a page whose query
+failed, reports success and can be cached as one.
 
 ## Things the data will not support — do not assert them
 
@@ -780,15 +839,16 @@ the API after every write so nobody waits on the window.
 - Obligations are not outlays, and outlays are not a subset of the current year's
   obligations — they include payment against prior-year obligations.
 - Set-aside and extent competed are different FAR fields answering different
-  questions. FPDS reports extent competed and pricing as single-letter codes;
-  the code books are in the ETL, not in page-level string matching.
+  questions. The warehouse carries extent competed and pricing as names, not
+  the single-letter FPDS codes.
 - Mark in-progress fiscal years. The source says so itself in
   `submission_period` — anything not ending `P12` is period-to-date.
 
 ## Naming
 
-The FY2025 AFR presents the Department as **Department of War** per Executive
-Order 14347, and framing on this site follows that. Anything naming an actual
+The FY2025 AFR calls itself a statutory report and uses Department of Defense. It
+says **Department of War** may be used in other communications under Executive
+Order 14347, and framing on this site does. Anything naming an actual
 field, code, or source system keeps the source's own name (**DoD**, agency 097,
 USASpending, FPDS). The convention is stated on `/sources`; do not mix the two
 silently in either direction.
@@ -798,7 +858,8 @@ silently in either direction.
 - `DATABASE_URL` lives in `.env.local`, gitignored. **Never** read it into a
   response, paste it into a file, or commit it. TLS certificates are verified —
   do not reintroduce `rejectUnauthorized: false`.
-- `npm run verify` = `tsc --noEmit && next build`. The build prerenders every
+- `npm run verify` = clear `.next/types`, `tsc --noEmit`, `next build`. Without the
+  clear, a deleted route's leftover types fail the check. The build prerenders every
   page against the database, so a bad query or a non-serialisable prop fails the
   build instead of the deploy. Run it before pushing. **It is not enough on its
   own.** Route handlers under `app/api/` are never executed by a build, and a
@@ -809,10 +870,9 @@ silently in either direction.
   `dm_pb_tieout` and `dm_load`. **Qualify every column in a query that joins
   `dm_load`.**
 - **A new control is not finished until it has been made to fail.** Corrupt the
-  staged extract, re-run the load, and confirm the control catches it. Bump
-  `extracted_at` on every payload first — `dm_load` is unique on
-  `(dataset_key, vintage, extracted_at)` and a rerun otherwise dies on the insert
-  before a single control has run.
+  staged extract, re-run the load, and confirm the control catches it. Load
+  it with `--full`: without it the loader keeps the good rows it already holds and
+  the control passes on data it never saw.
 - **A control must RECOMPUTE, not read back.** Both controls that failed this
   test read a summary the ETL had already written: `PB-01` compared
   `dm_pb_tieout`'s counted and memo columns with its own published column, all

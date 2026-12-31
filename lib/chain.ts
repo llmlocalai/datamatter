@@ -21,16 +21,16 @@
  *                        account, and the attribution is award-level rather than
  *                        action-level. An earlier obligation that named no
  *                        account is invisible here.
- *   assumed              the interior of the distribution chain. Apportionment,
- *                        allocation, allotment and sub-allotment are published in
- *                        NO file available here. Only the endpoints are observed
- *                        and the interior divides a measured residual.
+ *   assumed              the interior of the distribution chain after OMB signs.
+ *                        Allocation, allotment and sub-allotment are published in
+ *                        NO file available here. The apportionment step is read
+ *                        from OMB's published approval dates (basis 'published').
  *
  * Nothing assumed is ever added to anything measured, and CHN-03 blocks a load
  * where a unit assigns days to a step it never waited on.
  */
 import { query } from './db';
-import { missingColumns } from './schema';
+import { missingColumns, notCreated } from './schema';
 
 export type UnitLevel = 'department' | 'component' | 'cell';
 
@@ -72,7 +72,7 @@ export type ChainLag = {
   fiscalYear: number; agencyCode: string; appropriation: string; level: UnitLevel;
   stepKey: string; stepLabel: string; actor: string | null; stepDetail: string | null;
   authority: string | null;
-  basis: 'measured' | 'statutory' | 'regulatory' | 'practitioner';
+  basis: 'measured' | 'published' | 'regulatory' | 'practitioner';
   applies: boolean;
   minDays: number | null; likelyDays: number | null; maxDays: number | null;
   mode: 'cr' | 'enacted'; anchorDay: number | null; anchorLabel: string | null;
@@ -145,7 +145,7 @@ export async function chainReady(): Promise<boolean> {
       `SELECT count(*)::int AS n FROM dm_chain_unit u
          JOIN dm_load l ON l.id = u.load_id AND l.is_current`);
     return (r[0]?.n ?? 0) > 0;
-  } catch { return false; }
+  } catch (e) { if (notCreated(e)) return false; throw e; }
 }
 
 function iso(d: Date | string | null): string | null {

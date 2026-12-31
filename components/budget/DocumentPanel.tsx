@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { fmtBytes, fmtT } from "./Charts";
-import type { DocInfo } from "@/lib/fy27-data";
+import type { PbDocument } from "@/lib/pb";
 
 // Format a per-format icon/label for the document chips.
 function fmtChip(format: string): { label: string; cls: string } {
@@ -17,7 +17,7 @@ function fmtChip(format: string): { label: string; cls: string } {
 export default function DocumentPanel({
   documents,
 }: {
-  documents: DocInfo[];
+  documents: PbDocument[];
 }) {
   const [filter, setFilter] = useState("all");
 
@@ -28,13 +28,11 @@ export default function DocumentPanel({
   let list = documents;
   if (filter === "pdf") list = pdfs;
   else if (filter === "xlsx") list = xlsx;
-  else if (filter === "stored") list = documents.filter((d) => d.hasBytes);
 
   const tabs = [
     { key: "all", label: `All (${documents.length})` },
     { key: "pdf", label: `PDF (${pdfs.length})` },
     { key: "xlsx", label: `Excel (${xlsx.length})` },
-    { key: "stored", label: `Downloadable (${documents.filter((d) => d.hasBytes).length})` },
    ];
 
   return (
@@ -88,37 +86,10 @@ export default function DocumentPanel({
                     >
                        {d.docCode}
                      </span>
-                     {d.hasBytes ? (
-                       <span className="text-emerald-400">● stored</span>
-                     ) : (
-                       <span className="text-amber-400">○ not stored</span>
-                     )}
                    </div>
                  </div>
 
-                 {/* action: download from Neon, or link out if not stored */}
-                 {d.hasBytes ? (
-                   <a
-                    href={`/api/budget-fy27/document?id=${d.id}`}
-                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-accent-500 hover:bg-accent-600 text-navy-950 text-xs font-semibold transition-all hover:shadow-lg hover:shadow-accent-500/20"
-                   >
-                     <svg
-                      className="w-3.5 h-3.5"
-                      fill="none"
-                      stroke="currentColor"
-                      viewBox="0 0 24 24"
-                      strokeWidth={2}
-                     >
-                       <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V3"
-                       />
-                     </svg>
-                     Download
-                   </a>
-                 ) : (
-                   <a
+                 <a
                     href={d.sourceUrl || "#"}
                     target="_blank"
                     rel="noopener noreferrer"
@@ -138,9 +109,8 @@ export default function DocumentPanel({
                         d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"
                        />
                      </svg>
-                     Open on war.gov
+                     Open the original
                    </a>
-                 )}
                </div>
              );
            })}

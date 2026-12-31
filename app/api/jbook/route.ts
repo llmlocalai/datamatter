@@ -8,6 +8,7 @@
  * accounts. Read actions that expose only the published corpus are open; every
  * action that touches user-owned tables is not.
  */
+import { revalidatePath } from 'next/cache';
 import { NextRequest, NextResponse } from 'next/server';
 import {
   screen, getLexicon, addLexiconEntry, setLexiconActive,
@@ -245,10 +246,12 @@ export async function POST(req: NextRequest) {
           return NextResponse.json({ error: 'phrase is required' }, { status: 400 });
         }
         const e = await addLexiconEntry(body as any);
+        revalidatePath('/jbook');
         return NextResponse.json({ added: e, lexicon: await getLexicon() });
       }
       case 'setPhraseActive': {
         await setLexiconActive(Number(body.id), !!body.active);
+        revalidatePath('/jbook');
         return NextResponse.json({ lexicon: await getLexicon(true) });
       }
       case 'saveDoc': {

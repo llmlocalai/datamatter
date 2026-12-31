@@ -10,7 +10,7 @@
  * the person writing has to decide what the sentence should say instead.
  */
 import { getPool } from './db';
-import { missingColumns } from './schema';
+import { missingColumns, notCreated } from './schema';
 
 export interface LexiconEntry {
   id: number; phrase: string; pattern: string | null;
@@ -434,9 +434,7 @@ export async function booksReady(): Promise<boolean> {
       `SELECT count(*)::int AS n FROM dm_jbook_book b
          JOIN dm_load l ON l.id = b.load_id AND l.is_current`);
     return (r[0]?.n ?? 0) > 0;
-  } catch {
-    return false;
-  }
+  } catch (e) { if (notCreated(e)) return false; throw e; }
 }
 
 /** The newest PB year anywhere in the corpus. */

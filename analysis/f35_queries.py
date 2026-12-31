@@ -13,7 +13,7 @@ Requires duckdb + openpyxl and the warehouse. Set DM_WAREHOUSE if the warehouse
 is not at the default path.
 """
 from __future__ import annotations
-import argparse, collections, os, sys
+import argparse, collections, glob, os, sys
 
 PROGRAM_CODE = "198"                      # dod_acquisition_program_code -> 'F-35'
 PROGRAM_SENTINEL = "000"                  # FPDS "no acquisition program" (description NONE)
@@ -33,10 +33,9 @@ def warehouse() -> str:
     sys.exit("Cannot locate the warehouse; set DM_WAREHOUSE")
 
 def budget_cache() -> str:
-    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    p = os.path.join(here, "database/war_budget_cache/FY2027")
+    p = "/Volumes/AI_DATA/knowledge-bank/DOD-FM-Knowledge-Bank/11-Budget-Justification/_Archive/FY2027/_Year-Level"
     if not os.path.isdir(p):
-        sys.exit(f"Budget exhibit cache not found at {p}")
+        sys.exit(f"FY2027 exhibit workbooks not found at {p}")
     return p
 
 def con():
@@ -61,7 +60,7 @@ def is_f35_title(t: str) -> bool:
 
 def _exhibit(fname, sheet):
     import openpyxl
-    wb = openpyxl.load_workbook(os.path.join(budget_cache(), fname), read_only=True)
+    wb = openpyxl.load_workbook(glob.glob(os.path.join(budget_cache(), fname))[0], read_only=True)
     ws = wb[sheet]; hdr=None; out=[]
     for row in ws.iter_rows(values_only=True):
         if hdr is None:
@@ -79,7 +78,7 @@ def section_1():
     advance procurement, plus current-year AP. Non-Add AP detail rows would
     double count. Quantity is summed on cost type A only."""
     head("1. Budget — P-1 (procurement), $ thousands")
-    _, rows = _exhibit("p1_display.xlsx", "Exhibit P-1")
+    _, rows = _exhibit("p1_display_*.xlsx", "Exhibit P-1")
     COLS = {"fy25_tot":18, "fy26_disc":20, "fy26_pl119":22, "fy26_tot":24,
             "fy27_disc":26, "fy27_mand":28, "fy27_tot":30}
     QCOL = {"fy25_tot":17, "fy26_tot":23, "fy27_tot":29}
@@ -102,7 +101,7 @@ def section_1():
           f"{tot['fy26_tot']:>11,.0f}{tot['fy26_tot_q']:>4.0f}{tot['fy27_tot']:>11,.0f}{tot['fy27_tot_q']:>4.0f}")
 
     head("1. Budget — R-1 (RDT&E), $ thousands")
-    _, rrows = _exhibit("r1_display.xlsx", "Exhibit R-1")
+    _, rrows = _exhibit("r1_display_*.xlsx", "Exhibit R-1")
     rtot = collections.defaultdict(float)
     for r in rrows:
         if not is_f35_title(r[7]): continue
@@ -123,7 +122,7 @@ def section_1():
 
     head("1b. O-1 scan — F-35 lines in the operation and maintenance exhibit")
     import openpyxl
-    wb = openpyxl.load_workbook(os.path.join(budget_cache(), "o1_display.xlsx"), read_only=True)
+    wb = openpyxl.load_workbook(glob.glob(os.path.join(budget_cache(), "o1_display_*.xlsx"))[0], read_only=True)
     ws = wb[wb.sheetnames[0]]; n = hits = 0; started = False
     for row in ws.iter_rows(values_only=True):
         if not started:

@@ -342,11 +342,11 @@ const AGENCY: Record<string, string> = {
 const STATE_LABEL = { lapse: 'lapse', cr: 'CR', enacted: 'enacted' } as const;
 
 const BASIS_LABEL: Record<string, string> = {
-  measured: 'measured', statutory: 'statute', regulatory: 'regulation',
+  measured: 'measured', published: 'OMB dates', regulatory: 'regulation',
   practitioner: 'estimate',
 };
 const BASIS_TONE: Record<string, string> = {
-  measured: 'var(--status-good)', statutory: 'var(--series-1)',
+  measured: 'var(--status-good)', published: 'var(--series-1)',
   regulatory: 'var(--series-3)', practitioner: '#829ab1',
 };
 
