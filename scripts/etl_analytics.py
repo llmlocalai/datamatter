@@ -5057,8 +5057,8 @@ def step_raw(out):
                     if k not in names: names.append(k)
             src = {"source_key": "submission_periods", "group_label": "USASpending API",
                    "label": "Submission periods (api/v2/references/submission_periods)",
-                   "file_format": "json", "file_path": SUBMISSION_PERIODS_URL,
-                   "sample_path": SUBMISSION_PERIODS_URL, "sheet_name": None,
+                   "file_format": "json", "file_path": os.path.relpath(SUBMISSION_PERIODS, ROOT),
+                   "sample_path": os.path.relpath(SUBMISSION_PERIODS, ROOT), "sheet_name": None,
                    "total_rows": len(cp.get("rows", {}).get("dm_submission_period", [])),
                    "file_count": 1, "column_count": len(names),
                    "columns_json": json.dumps([{"name": n, "type": "json"} for n in names]),
