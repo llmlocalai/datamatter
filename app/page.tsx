@@ -15,7 +15,12 @@ export const metadata: Metadata = {
   description:
     'Budget formulation, execution, and audit analytics over the USASpending warehouse and a curated DoD financial-management knowledge bank. Every figure names its source and vintage.',
 };
-export const revalidate = 86400; // daily: see "How often a page is rebuilt" in CLAUDE.md
+// Data changes only when scripts/refresh.sh loads, and that run redeploys the
+// site through the deploy hook. A 15-minute window kept the Neon compute awake
+// for much of the day; on 2026-10-13 the Neon plan quota was found exhausted.
+// Static between deploys: refresh.sh redeploys after every load, so a timed
+// re-render only re-reads unchanged data and keeps Neon awake (2026-11-28).
+export const revalidate = false;
 
 const PRODUCTS = [
   { href: '/execution', title: 'Budget to execution',

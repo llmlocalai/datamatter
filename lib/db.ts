@@ -8,6 +8,7 @@
  * local sockets (used by the schema-verification harness) have no TLS to verify.
  */
 import { Pool, PoolClient, types } from 'pg';
+import { unstable_cache } from 'next/cache';
 import fs from 'fs';
 import path from 'path';
 
@@ -46,8 +47,41 @@ export function getPool(): Pool {
   return pool;
 }
 
+/**
+ * Reads are cached in the Next data cache for the life of one deployment.
+ * Warehouse tables change only when scripts/refresh.sh loads, and that run
+ * redeploys through the deploy hook, so a new deployment id is a new cache
+ * namespace and the first visitor after a load reads fresh rows. Between loads
+ * a URL that was already rendered never wakes Neon again, whoever requests it.
+ * Tables written at request time (SBR case state and events, the J-Book editor)
+ * are never cached, and neither is anything that is not a plain SELECT/WITH.
+ * Errors are not cached: a failed query throws and the next request retries.
+ * Rows pass through JSON, so a timestamp column arrives as an ISO string; the
+ * callers already accept strings (see iso() in lib/chain.ts and lib/timeline.ts).
+ */
+const CACHE_NS = process.env.VERCEL_DEPLOYMENT_ID || process.env.VERCEL_URL || 'local';
+const LIVE_TABLES = /\bdm_sbr_case_(state|event)\b|\bdm_jbook_(lexicon|doc|version|upload)\b/i;
+const cacheable = (text: string) => /^\s*(select|with)\b/i.test(text) && !LIVE_TABLES.test(text);
+const cachedRead = unstable_cache(
+  async (text: string, params: unknown[]) => rawQuery(text, params),
+  ['dm-query', CACHE_NS],
+  { revalidate: false, tags: ['dm-data'] },
+);
+
 /** Parameterized query helper. Always pass values as params — never interpolate. */
 export async function query<T = any>(text: string, params?: unknown[]): Promise<T[]> {
+  if (process.env.NODE_ENV === 'production' && cacheable(text)) {
+    try {
+      return (await cachedRead(text, params ?? [])) as T[];
+    } catch (e: any) {
+      // Outside a Next request (a script, a test harness) there is no cache to use.
+      if (!String(e?.message).includes('incrementalCache missing')) throw e;
+    }
+  }
+  return rawQuery<T>(text, params);
+}
+
+async function rawQuery<T = any>(text: string, params?: unknown[]): Promise<T[]> {
   const client: PoolClient = await getPool().connect();
   try {
     const res = await client.query(text, params);

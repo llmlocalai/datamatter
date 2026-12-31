@@ -29,10 +29,9 @@ export const metadata: Metadata = {
     + 'by object class and expenditure stage, and contract timing against each category\'s own '
     + 'year-end history.',
 };
-// Data changes only when scripts/refresh.sh loads, and that run redeploys the
-// site through the deploy hook. A 15-minute window kept the Neon compute awake
-// for much of the day; on 2026-10-13 the Neon plan quota was found exhausted.
-export const revalidate = 86400; // daily: see "How often a page is rebuilt" in CLAUDE.md
+// Daily, only because the page counts the days to 30 September. The re-render reads
+// what lib/db.ts kept for this deployment, so it does not wake Neon.
+export const revalidate = 86400;
 
 // The kinds, in the order the board offers them. Named here so the page can ask
 // for the most severe of each rather than the most severe overall.

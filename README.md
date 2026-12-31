@@ -4,7 +4,7 @@ Budget formulation, execution, and audit analytics for the Department of War,
 built directly on the USASpending account and award warehouse and a curated
 financial-management knowledge bank.
 
-**Live:** https://datamatter.vercel.app · Next.js 14 · Neon Postgres · Vercel
+**Live:** https://datamatter.vercel.app · Next.js 15 · Neon Postgres · Vercel
 
 ## The rule this repo is organised around
 

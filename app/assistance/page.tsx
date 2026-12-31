@@ -15,10 +15,12 @@ export const metadata: Metadata = {
 // Data changes only when scripts/refresh.sh loads, and that run redeploys the
 // site through the deploy hook. A 15-minute window kept the Neon compute awake
 // for much of the day; on 2026-10-13 the Neon plan quota was found exhausted.
-// Rendered per request because it reads a filter from the address; next.config.js
-// lets the CDN keep each address for an hour.
+// Static between deploys: refresh.sh redeploys after every load, so a timed
+// re-render only re-reads unchanged data and keeps Neon awake (2026-11-28).
+export const revalidate = false;
 
-export default async function AssistancePage({ searchParams }: { searchParams: { fy?: string } }) {
+export default async function AssistancePage(props: { searchParams: Promise<{ fy?: string }> }) {
+  const searchParams = await props.searchParams;
   const [prov, years, drift] = await Promise.all([
     getProvenance('assistance_awards'), getAssistanceYears(), getAssistanceVintageDrift(),
   ]);

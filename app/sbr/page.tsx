@@ -21,13 +21,18 @@ export const metadata: Metadata = {
 // Data changes only when scripts/refresh.sh loads, and that run redeploys the
 // site through the deploy hook. A 15-minute window kept the Neon compute awake
 // for much of the day; on 2026-10-13 the Neon plan quota was found exhausted.
-// Rendered per request: it lists case states people enter, and reads ?fy.
+// Static between deploys: refresh.sh redeploys after every load, so a timed
+// re-render only re-reads unchanged data and keeps Neon awake (2026-11-28).
+export const revalidate = false;
 
 const TIER_TONE = ['critical', 'warning', 'default'] as const;
 
-export default async function SbrPage({ searchParams }: {
-  searchParams?: { fy?: string };
-}) {
+export default async function SbrPage(
+  props: {
+    searchParams?: Promise<{ fy?: string }>;
+  }
+) {
+  const searchParams = await props.searchParams;
   const years = await getSbrYears();
   if (!years.length) return <Shell><NotLoaded /></Shell>;
 

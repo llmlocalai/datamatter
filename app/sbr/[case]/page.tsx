@@ -22,14 +22,14 @@ import { CASE_STATES } from '@/lib/sbr-agent';
 //
 // An unknown key answers 404 only while no loading.tsx sits above this segment:
 // a loading boundary sends 200 before the lookup has run.
-export const revalidate = 86400;
+export const revalidate = false;
 
 export async function generateStaticParams() {
   return [];
 }
 
-export async function generateMetadata({ params }: { params: { case: string } })
-    : Promise<Metadata> {
+export async function generateMetadata(props: { params: Promise<{ case: string }> }): Promise<Metadata> {
+  const params = await props.params;
   const c = await getSbrCase(decodeURIComponent(params.case));
   return {
     title: c ? `${c.treasuryAccount} · SBR case · datamatter` : 'SBR case · datamatter',
@@ -42,7 +42,8 @@ export async function generateMetadata({ params }: { params: { case: string } })
 
 const TIER_TONE = ['critical', 'warning', 'default'] as const;
 
-export default async function SbrCasePage({ params }: { params: { case: string } }) {
+export default async function SbrCasePage(props: { params: Promise<{ case: string }> }) {
+  const params = await props.params;
   const caseKey = decodeURIComponent(params.case);
   const c = await getSbrCase(caseKey);
   if (!c) notFound();

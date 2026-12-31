@@ -40,6 +40,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en" className="scroll-smooth">
       <body className="font-sans antialiased" data-palette="#3987e5,#d95926,#199e70,#c98500,#d55181">
         {children}
+        {/* Vercel Web Analytics: page views only, served from this site's own /_vercel path. */}
+        <script defer src="/_vercel/insights/script.js" />
       </body>
     </html>
   );

@@ -157,6 +157,9 @@ step() {           # step <label> <command...>
   say "   $label ok in $((SECONDS - t0))s"
 }
 
+# A pull can change the package versions; the check below must build with them.
+[[ package-lock.json -nt node_modules/.package-lock.json ]] \
+  && step "install"      npm ci --no-audit --no-fund
 step "migrate"         node scripts/apply_schema.js
 "$PY" scripts/check_seeds.py >> "$LOG" 2>&1 \
   || say "WARN a typed figure does not match its knowledge-base document — see NO MATCH in the log"
@@ -176,8 +179,8 @@ if [[ "$MODE" != "--force" && ! -s "$UNPUBLISHED" ]]; then
 fi
 say "rebuilding for: $(sort -u "$UNPUBLISHED" 2>/dev/null | tr '\n' ' ')"
 
-# The load is committed and the live site's pages will pick it up on their own
-# within a day, a week for the yearly ones. The redeploy makes it prompt: every page is
+# The load is committed, but pages are static between deploys (revalidate =
+# false), so the live site shows it only after the redeploy below: every page is
 # prerendered against the new load at build time, where no function timeout
 # applies. verify runs the same prerender here first so a page that cannot
 # build against the new data is caught on this machine, not on Vercel.
@@ -186,16 +189,26 @@ if [[ "${DM_SKIP_VERIFY:-0}" != "1" ]]; then
 fi
 
 HOOK=$(sed -nE 's/^[[:space:]]*VERCEL_DEPLOY_HOOK[[:space:]]*=[[:space:]]*"?([^"]+)"?[[:space:]]*$/\1/p' .env.local 2>/dev/null | head -1)
+DEPLOYED=0
 if [[ -n "$HOOK" ]]; then
-  if curl -fsS -X POST "$HOOK" -o /dev/null; then say "-> deploy hook triggered (status only; URL not logged)"
-  else say "WARN deploy hook POST failed — pages will still refresh within a day, the yearly ones within a week"; fi
+  if curl -fsS -X POST "$HOOK" -o /dev/null; then say "-> deploy hook triggered (status only; URL not logged)"; DEPLOYED=1
+  else say "WARN deploy hook POST failed — the site keeps the previous load until the next deploy"; fi
 else
-  say "NOTE no VERCEL_DEPLOY_HOOK in .env.local — pages show the new load within a day, the yearly ones within a week"
+  say "WARN no VERCEL_DEPLOY_HOOK in .env.local — the site keeps the previous load until the next deploy"
 fi
 
 print -r -- "$FINGERPRINT" > "$STAMP"
 touch "$LASTOK"
-rm -f "$ATTENTION" "$UNPUBLISHED" 2>/dev/null
+if [[ "$DEPLOYED" == "1" ]]; then
+  rm -f "$ATTENTION" "$UNPUBLISHED" 2>/dev/null
+else
+  # The load succeeded, so the stamp stands and the ETL is not re-run; only the
+  # deploy is missing, and .unpublished stays so the next run deploys. To do it
+  # now, redeploy from the Vercel dashboard or push any commit.
+  { echo "$(date '+%Y-%m-%d %H:%M:%S')  datamatter refresh loaded, but the site was NOT redeployed."
+    echo "Pages are static between deploys, so the site still shows the previous load."
+    echo "Fix: set VERCEL_DEPLOY_HOOK in .env.local, or redeploy datamatter on Vercel."; } > "$ATTENTION"
+fi
 say "done. stamp updated."
 say "=============================================================="
 exit 0

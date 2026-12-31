@@ -4,7 +4,7 @@ Loads on top of `/Volumes/AI_DATA/CLAUDE.md`, which carries the DoD rules that
 apply everywhere on this machine. Everything here is what is true *only* of this
 app. Read that file's rules as still in force.
 
-Next.js 14 + React 18 on Vercel (**datamatter.vercel.app**), **Neon serverless
+Next.js 15 + React 19 on Vercel (**datamatter.vercel.app**), **Neon serverless
 Postgres as the single source of truth** via `lib/db.ts` + `lib/analytics.ts`.
 Repo: `github.com/llmlocalai/datamatter`.
 
@@ -596,27 +596,29 @@ and leaves the stamp, so the next fire retries. Log:
   not the folder's own mtime, which an in-place rebuild does not change.
 - **Neon quota is a failure mode that looks like missing data.** On 2026-10-13
   every query returned "Your account or project has exceeded the quota", and the
-  `*Ready()` guards reported it as "not in this database yet". Since 2026-12-30
-  they report that only when a table or column is really absent (`notCreated` in
-  `lib/schema.ts`). Any other error is thrown, so Next keeps the last good page and
-  a build fails. Never write `catch { return false; }` around a query: with a daily
-  or weekly rebuild, one lost connection would be saved as "not loaded" until then.
+  `*Ready()` guards reported it as "not in this database yet". It happened again on
+  2026-11-28, after crawlers walked the endless `/program` filters. Since 2026-12-30
+  the guards report "not loaded" only when a table or column is really absent
+  (`notCreated` in `lib/schema.ts`). Any other error is thrown, so a build fails
+  instead of publishing "not loaded" pages. Never write `catch { return false; }`
+  around a query: pages are static between deploys, so one lost connection would be
+  published until the next one.
 
-### How often a page is rebuilt
+### When the site shows new data
 
-Figures change only when `refresh.sh` loads, and that run redeploys the site, which
-rebuilds every page. The timers are the fallback for a deploy that does not happen,
-and they keep today's date right. Nothing refreshes more than hourly.
+**On a deploy, and at no other time.** `refresh.sh` loads and then redeploys. It is
+checked daily at 09:40 and whenever the warehouse folder changes, runs only if the
+warehouse changed or a week has passed, and never starts twice within an hour.
 
-| Rebuilt | Pages | Why |
-|---|---|---|
-| Weekly | `/budget` `/ppbe` `/audit` `/nfr` `/nfr/[mw]` `/definitions` `/congressional` | Annual documents and counts of files held |
-| Daily | `/` `/execution` and its two sub-pages, `/linkage` `/reconciliation` `/raw-data` `/traceability` `/controls` `/sources` `/research` `/sbr/[case]` | Monthly USASpending files, and text that counts days |
-| Hourly | `/jbook` | Prints whether the local model answers |
-| Hourly, kept by Vercel's CDN | `/assistance` `/contracting` `/funds-control` `/program`, `/api/exec/*`, `/api/pb/*` | Read a filter from the address, so they cannot be built ahead. Set in `next.config.js` |
-| On request | `/sbr`, `/api/sbr`, `/api/jbook`, `/ask`, `/api/chat` | People write to them, or they are a live conversation |
-
-A person's write calls `revalidatePath`, so `/sbr/[case]` and `/jbook` do not wait.
+- Pages are static between deploys (`revalidate = false`). `/execution` and `/jbook`
+  re-render daily, for the day count and the model status only.
+- `lib/db.ts` keeps every plain read for the life of one deployment, so the pages and
+  endpoints that take a filter query Neon once per distinct address per deployment.
+- Tables people write to are never kept. A write calls `revalidatePath` for
+  `/sbr/[case]` and `/jbook`, so an edit shows at once.
+- Do not add timed refreshes for data. A re-render between loads reads the same rows.
+- `npm run verify` clears `.next/cache/fetch-cache`: outside Vercel every build shares
+  one cache name, and without the clear it checks last month's rows, not the load.
 
 ### The release order: migrate, refresh, deploy
 
@@ -818,7 +820,7 @@ killed run holding locks, not a slow query.
 **Do not list the cases in `generateStaticParams`.** It made every build render some
 1,520 case pages and 19,000 queries, and from 2026-12-19 most builds died on "out of
 memory" or "Connection terminated unexpectedly" from Neon part way through. The list
-is empty now: a case page is built on its first visit and kept for a day, and a build
+is empty now: a case page is built on its first visit and kept, and a build
 runs about 700 queries.
 
 **Do not add a `loading.tsx` above a page that can answer 404.** A loading boundary
@@ -858,7 +860,7 @@ silently in either direction.
 - `DATABASE_URL` lives in `.env.local`, gitignored. **Never** read it into a
   response, paste it into a file, or commit it. TLS certificates are verified —
   do not reintroduce `rejectUnauthorized: false`.
-- `npm run verify` = clear `.next/types`, `tsc --noEmit`, `next build`. Without the
+- `npm run verify` = clear `.next/types` and the read cache, `tsc --noEmit`, `next build`. Without the
   clear, a deleted route's leftover types fail the check. The build prerenders every
   page against the database, so a bad query or a non-serialisable prop fails the
   build instead of the deploy. Run it before pushing. **It is not enough on its

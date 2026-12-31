@@ -12,7 +12,9 @@ import {
 // Data changes only when scripts/refresh.sh loads, and that run redeploys the
 // site through the deploy hook. A 15-minute window kept the Neon compute awake
 // for much of the day; on 2026-10-13 the Neon plan quota was found exhausted.
-export const revalidate = 604800; // weekly: see "How often a page is rebuilt" in CLAUDE.md
+// Static between deploys: refresh.sh redeploys after every load, so a timed
+// re-render only re-reads unchanged data and keeps Neon awake (2026-11-28).
+export const revalidate = false;
 // Unknown keys 404 rather than rendering at request time. The 26 that exist are
 // prerendered by the build, so a broken query here fails the build instead of a
 // visitor's request -- which is the whole point of prerendering against the
@@ -24,8 +26,8 @@ export async function generateStaticParams() {
   return objects.map((o) => ({ mw: o.mwKey }));
 }
 
-export async function generateMetadata(
-  { params }: { params: { mw: string } }): Promise<Metadata> {
+export async function generateMetadata(props: { params: Promise<{ mw: string }> }): Promise<Metadata> {
+  const params = await props.params;
   const o = (await getNfrObjects()).find((x) => x.mwKey === params.mw);
   if (!o) return { title: 'Material weakness · datamatter' };
   return {
@@ -34,7 +36,8 @@ export async function generateMetadata(
   };
 }
 
-export default async function NfrObjectPage({ params }: { params: { mw: string } }) {
+export default async function NfrObjectPage(props: { params: Promise<{ mw: string }> }) {
+  const params = await props.params;
   const [objects, elements, roster, prov] = await Promise.all([
     getNfrObjects(), getNfrElements(params.mw), getNfrRoster(), getProvenance('curated_nfr'),
   ]);
