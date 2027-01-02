@@ -586,9 +586,27 @@ AWARD_DIMS = [("set_aside","type_of_set_aside"), ("extent_competed","extent_comp
               ("sub_agency","awarding_sub_agency_name"), ("state","primary_place_of_performance_state_code")]
 DIM_LABEL = {"naics":"naics_description","psc":"product_or_service_code_description"}
 
-def vintages():
-    base = os.path.join(WAREHOUSE, "contracts")
-    return sorted(d.split("=",1)[1] for d in os.listdir(base) if d.startswith("vintage="))
+def vintages(kind="contracts"):
+    """Deliveries of the award archive that are whole, oldest first.
+
+    Left out: one marked _BUILDING, and one that lacks a closed fiscal year the
+    delivery before it holds. USAspending's 2026-12-31 files held FY2027 alone
+    (61 contract rows); taken as the newest, it emptied every award table and
+    stopped the refresh of 2027-01-02. The current year may be missing."""
+    base = os.path.join(WAREHOUSE, kind)
+    whole, held = [], set()
+    for v in sorted(d.split("=",1)[1] for d in os.listdir(base) if d.startswith("vintage=")):
+        p = os.path.join(base, f"vintage={v}")
+        if os.path.exists(os.path.join(p, "_BUILDING")): continue
+        years = {int(d[3:]) for d in os.listdir(p) if d.startswith("fy=") and d[3:].isdigit()}
+        now = int(v[:4]) + (int(v[5:7]) >= 10)
+        short = sorted(y for y in held - years if y < now)
+        if not years or short:
+            print(f"  {kind} delivery {v} left out: no {', '.join(f'FY{y}' for y in short) or 'fiscal year'}")
+            continue
+        whole.append(v); held = years
+    if not whole: raise SystemExit(f"no whole delivery of the award archive under {base}")
+    return whole
 
 def step_awards(out, only_fy=None):
     import pyarrow.dataset as ds, pyarrow.compute as pc
@@ -761,10 +779,7 @@ def step_assistance(out, only_fy=None):
     base = os.path.join(WAREHOUSE, "assistance")
     if not os.path.isdir(base):
         print("  no assistance warehouse found, skipping"); return
-    vs = sorted(d.split("=", 1)[1] for d in os.listdir(base) if d.startswith("vintage="))
-    if not vs:
-        print("  no assistance vintages found, skipping"); return
-    current = vs[-1]
+    vs = vintages("assistance"); current = vs[-1]
     fy_rows, dim_rows, drift_rows = [], [], []
     totals = {v: {} for v in vs}
 
