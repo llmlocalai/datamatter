@@ -4975,7 +4975,7 @@ def step_raw(out):
         add(*_raw_parquet(key, "USASpending account files (DATA Act Files A–C)", label, base, sample,
                           f"{note} Sample partition: {os.path.basename(sample)}.".strip()))
 
-    # ---- award files, newest vintage
+    # ---- award files, newest whole delivery
     for key, sub, label, note in (
         ("contracts", "contracts", "Contract transactions (FPDS) — prime award actions",
          "Prime contract actions (FPDS) from the USASpending Department of Defense contract download, one row per action, with the columns the warehouse keeps. DoD actions publish on a 90-day delay."),
@@ -4983,14 +4983,13 @@ def step_raw(out):
     ):
         base = os.path.join(WAREHOUSE, sub)
         if not os.path.isdir(base): continue
-        vint = _newest_dir(base, "vintage=")
-        if not vint: continue
+        whole = vintages(sub)      # the sample comes from the delivery the figures were built from (RAW-01)
+        vint = os.path.join(base, f"vintage={whole[-1]}")
         sample = _newest_dir(vint, "fy=")
         if not sample: continue
-        others = sorted(d for d in os.listdir(base) if d.startswith("vintage=") and os.path.join(base, d) != vint)
         src, rs = _raw_parquet(key, "USASpending award files", label, vint, sample,
                                f"{note} Vintage {os.path.basename(vint)[8:]}, sample partition {os.path.basename(sample)}."
-                               + (f" Also held: {', '.join(o[8:] for o in others)}." if others else ""))
+                               + (f" Also held: {', '.join(whole[:-1])}." if whole[:-1] else ""))
         # Say so when a code and its description sit under each other's names, as
         # action_type / action_type_code do in the contract warehouse: read from
         # the sampled values, so the note goes away when the conversion is fixed.
